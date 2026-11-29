@@ -8,6 +8,8 @@
  *   SHEET_ID                 set automatically on first run
  *   CAFES                    set by addCafe(); JSON {id: {id, name, target, secretHash}}
  *   CAFE_ID / CAFE_NAME / CAFE_TARGET   inputs for addCafe() and newStaffLink(); kept
+ *   APPLE_BASE               Cloud Run URL of the Apple Wallet service in apple/
+ *   APPLE_SERVICE_SECRET     shared with that service (its SERVICE_SECRET)
  */
 
 var JOINS_PER_MINUTE_PER_CAFE = 60;
@@ -45,11 +47,18 @@ function randomBytes_(n) {
 function newId_() { return base32Encode(randomBytes_(16)); }
 
 function deps_() {
+  var p = props_();
+  var cards = openCardsSheet_();
+  var devices = DeviceStore(openDevicesSheet_(cards.getParent()));
+  var serviceSecret = p.getProperty('APPLE_SERVICE_SECRET') || '';
   return {
     getCafe: function (id) { return cafes_()[id] || null; },
     checkSecret: function (cafe, token) { return !!token && safeEqual_(sha256Hex_(token), cafe.secretHash); },
-    store: SheetStore(openCardsSheet_()),
+    checkService: function (token) { return !!serviceSecret && safeEqual_(token, serviceSecret); },
+    store: SheetStore(cards),
+    devices: devices,
     wallet: wallet_(),
+    apple: AppleWalletProvider({ baseUrl: p.getProperty('APPLE_BASE'), secret: serviceSecret, devices: devices }),
     now: function () { return Date.now(); },
     newId: newId_,
     withLock: function (fn) {

@@ -11,3 +11,6 @@ node_modules/
 playwright-report/
 test-results/
 .playwright/
+
+# graphify knowledge graph (local, rebuild with /graphify)
+graphify-out/

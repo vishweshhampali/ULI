@@ -5,6 +5,7 @@
   "scripts": {
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:apple": "npm --prefix apple test",
     "vendor": "node scripts/vendor.mjs",
     "push": "clasp push"
   },

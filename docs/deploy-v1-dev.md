@@ -14,9 +14,9 @@ The full guide for non-developers comes in Phase 4.
    ```json
    { "scriptId": "<SCRIPT ID>", "rootDir": "apps-script" }
    ```
-5. `npm run push`. This replaces the spike's `Code.gs` with `core`, `store`, `wallet` and `Code`.
+5. `npm run push`. This replaces the spike's `Code.gs` with `core`, `store`, `wallet`, `apple` and `Code`.
 
-**Option B: by hand.** In the editor, delete `Code.gs`. Create the script files `core`, `store`, `wallet` and
+**Option B: by hand.** In the editor, delete `Code.gs`. Create the script files `core`, `store`, `wallet`, `apple` and
 `Code`, and paste in the matching `apps-script/*.js` file. Replace `appsscript.json`.
 
 ## 2. Script Properties
@@ -41,3 +41,44 @@ The `/exec` URL stays the same, and it's already in `web/api.js`.
 3. On a staff phone, open the staff link, scan the pass and confirm. Time it.
 4. Stamp up to the target, redeem, and check the pass shows a new code and 0/target.
 5. Try to stamp a screenshot of the old pass. It should say "already redeemed".
+
+## 6. Apple Wallet (iPhone) service on Cloud Run
+iPhone passes are signed and kept up to date by the small Node service in `apple/`. Apps Script
+stays the only place cards are stored.
+
+1. **Certificates** (from the Pass Type ID certificate you exported as `pass.p12`, and Apple's
+   WWDR G4 certificate `AppleWWDRCAG4.cer` from <https://www.apple.com/certificateauthority/>):
+   ```sh
+   openssl pkcs12 -legacy -in pass.p12 -clcerts -nokeys -out signerCert.pem
+   openssl pkcs12 -legacy -in pass.p12 -nocerts -noenc -out signerKey.pem   # Secret Manager protects it
+   openssl x509 -inform der -in AppleWWDRCAG4.cer -out wwdr.pem
+   ```
+2. **Secrets** (pick one long random `SERVICE_SECRET`, e.g. `openssl rand -hex 32`):
+   ```sh
+   gcloud secrets create signer-cert --data-file=signerCert.pem
+   gcloud secrets create signer-key --data-file=signerKey.pem
+   gcloud secrets create wwdr-cert --data-file=wwdr.pem
+   printf %s '<SERVICE_SECRET>' | gcloud secrets create apple-service-secret --data-file=-
+   ```
+   Never change `SERVICE_SECRET` once passes are out: each pass carries a token derived from it,
+   and with a new secret every iPhone pass stops updating for good.
+   Give the Cloud Run service account the **Secret Manager Secret Accessor** role. Delete the local
+   `.pem` and `.p12` files afterwards; never commit them.
+3. **Deploy** (from the repo root). The first deploy prints the service URL; deploy again with
+   `PUBLIC_URL` set to it:
+   ```sh
+   gcloud run deploy stamp-apple --source apple --region europe-west1 --allow-unauthenticated \
+     --set-env-vars PASS_TYPE_ID=pass.<your id>,TEAM_ID=<team id>,PUBLIC_URL=https://<service>.run.app,APPS_SCRIPT_URL=<the /exec URL from web/api.js>,LOGO_URL=https://vishweshhampali.github.io/ULI/web/assets/logo.png \
+     --set-secrets SIGNER_CERT=signer-cert:latest,SIGNER_KEY=signer-key:latest,WWDR_CERT=wwdr-cert:latest,SERVICE_SECRET=apple-service-secret:latest
+   ```
+4. **Turn off the request log** for this service. Cloud Run logs each request's IP address and path,
+   and the paths contain Apple device IDs, which we promise not to keep:
+   ```sh
+   gcloud logging sinks update _Default --add-exclusion=name=stamp-apple-requests,filter='resource.type="cloud_run_revision" AND resource.labels.service_name="stamp-apple" AND log_id("run.googleapis.com/requests")'
+   ```
+5. **Script Properties:** `APPLE_BASE` = the service URL, `APPLE_SERVICE_SECRET` = the same
+   `SERVICE_SECRET`. Then deploy a new Apps Script version (step 4).
+6. **Try it on an iPhone:** open the counter link, tap **Add to Apple Wallet**, add the pass, stamp it,
+   and check the count changes on the pass within a minute.
+
+Tests: `npm run test:apple` (needs `openssl` on the PATH to check the signature).

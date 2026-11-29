@@ -5,15 +5,16 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
 
-const FILES = ['core.js', 'store.js', 'wallet.js', 'Code.js'];
+const FILES = ['core.js', 'store.js', 'wallet.js', 'apple.js', 'Code.js'];
 const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
 const PEM = privateKey.export({ type: 'pkcs8', format: 'pem' });
 const signed = (buf) => [...buf].map((b) => (b > 127 ? b - 256 : b)); // Apps Script bytes are signed
 
-function fakeSheet() {
+function fakeSheet(spreadsheet) {
   const rows = [];
   const sheet = {
     rows,
+    getParent: () => spreadsheet,
     setName() {}, setFrozenRows() {},
     getLastRow: () => rows.length,
     appendRow: (v) => rows.push([...v]),
@@ -39,11 +40,25 @@ function fakeSheet() {
       };
     },
   };
-  sheet.getRange(1, 1, 1, 6).setValues([['card_id', 'cafe_id', 'pass_id', 'count', 'redeemed', 'last_stamp_at']]);
   return sheet;
 }
 
-let ctx, props, fetches, sheet, logs;
+/** One spreadsheet whose tabs are created by name, like insertSheet. */
+function fakeSpreadsheet() {
+  const tabs = {};
+  const ss = {
+    tabs,
+    getId: () => 'sheet1',
+    getSheetByName: (n) => tabs[n] || null,
+    getSheets: () => [tabs.cards],
+    insertSheet: (n) => (tabs[n] = fakeSheet(ss)),
+  };
+  tabs.cards = fakeSheet(ss);
+  tabs.cards.getRange(1, 1, 1, 6).setValues([['card_id', 'cafe_id', 'pass_id', 'count', 'redeemed', 'last_stamp_at']]);
+  return ss;
+}
+
+let ctx, props, fetches, sheet, ss, logs;
 
 beforeEach(() => {
   props = {
@@ -54,7 +69,8 @@ beforeEach(() => {
   };
   fetches = [];
   logs = [];
-  sheet = fakeSheet();
+  ss = fakeSpreadsheet();
+  sheet = ss.tabs.cards;
   const cache = new Map();
   ctx = vm.createContext({
     console: { error() {}, log() {} },
@@ -66,7 +82,7 @@ beforeEach(() => {
     }) },
     CacheService: { getScriptCache: () => ({ get: (k) => cache.get(k) ?? null, put: (k, v) => cache.set(k, v) }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-    SpreadsheetApp: { openById: () => ({ getSheetByName: () => sheet }), create: () => ({ getId: () => 'sheet1', getSheetByName: () => sheet }) },
+    SpreadsheetApp: { openById: () => ss, create: () => ss },
     Logger: { log: (s) => logs.push(s) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (s) => ({ setMimeType: () => ({ body: JSON.parse(s) }) }) },
     Utilities: {
@@ -79,7 +95,7 @@ beforeEach(() => {
       computeRsaSha256Signature: (input, pem) => signed(crypto.sign('sha256', Buffer.from(input), pem)),
     },
     UrlFetchApp: { fetch: (url, opts) => {
-      fetches.push({ url, method: opts.method, body: opts.payload && typeof opts.payload === 'string' ? JSON.parse(opts.payload) : opts.payload });
+      fetches.push({ url, method: opts.method, headers: opts.headers, body: opts.payload && typeof opts.payload === 'string' ? JSON.parse(opts.payload) : opts.payload });
       if (url.includes('oauth2')) return { getResponseCode: () => 200, getContentText: () => '{"access_token":"tok"}' };
       return { getResponseCode: () => 200, getContentText: () => '{}' };
     } },
@@ -214,6 +230,37 @@ it('short-code lookup works against the Sheet', () => {
   const cardId = sheet.rows[1][0];
   const r = post({ action: 'stamp', cafe: 'cafe-x', token: secret, card: `${cardId.slice(0, 4)}-${cardId.slice(4, 8)}`.toLowerCase() });
   expect(r).toMatchObject({ ok: true, card: { count: 1 } });
+});
+
+it('iPhone card: join, register, stamp and redeem call the Apple service, not Google', () => {
+  Object.assign(props, { APPLE_BASE: 'https://apple.example.run.app/', APPLE_SERVICE_SECRET: 'svc' });
+  const secret = addCafe();
+  fetches.length = 0;
+
+  const joined = post({ action: 'join', cafe: 'corner-cafe', wallet: 'apple' });
+  const [cardId, , passId] = sheet.rows[1];
+  expect(passId).toMatch(/^apple-/);
+  expect(joined).toEqual({ ok: true, link: `https://apple.example.run.app/v1/download/${passId}` });
+  expect(fetches).toEqual([]); // the pass is built later, by the service
+
+  expect(post({ action: 'appleRegister', service: 'nope', device: 'd1', pushToken: 't1', passId })).toEqual({ ok: false, error: 'unauthorised' });
+  expect(post({ action: 'appleRegister', service: 'svc', device: 'd1', pushToken: 't1', passId })).toEqual({ ok: true, created: true });
+  expect(ss.tabs.apple_devices.rows).toEqual([['device_id', 'push_token', 'pass_id'], ['d1', 't1', passId]]);
+  expect(post({ action: 'applePass', service: 'svc', passId })).toMatchObject({ ok: true, pass: { cardId, count: 0, target: 3, cafeName: 'Corner Cafe' } });
+
+  expect(post({ action: 'stamp', cafe: 'corner-cafe', token: secret, card: cardId })).toMatchObject({ ok: true, walletSynced: true });
+  expect(fetches).toEqual([{ url: 'https://apple.example.run.app/internal/notify', method: 'post', headers: { Authorization: 'Bearer svc' }, body: { pushTokens: ['t1'] } }]);
+  expect(walletCalls()).toEqual([]);
+
+  sheet.rows[1][3] = 3; // full
+  sheet.rows[1][5] = new Date(Date.now() - 120_000).toISOString();
+  expect(post({ action: 'redeem', cafe: 'corner-cafe', token: secret, card: cardId })).toMatchObject({ ok: true, card: { count: 0 } });
+  expect(sheet.rows).toHaveLength(2);
+  expect(sheet.rows[1].slice(0, 5)).toEqual([cardId, 'corner-cafe', passId, 0, false]);
+  expect(fetches).toHaveLength(2);
+
+  expect(post({ action: 'appleUnregister', service: 'svc', device: 'd1', passId })).toEqual({ ok: true });
+  expect(ss.tabs.apple_devices.rows).toHaveLength(1);
 });
 
 it('a broken request returns a generic error without echoing input', () => {

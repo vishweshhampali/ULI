@@ -129,6 +129,18 @@ test.describe('join page', () => {
     await expect(page.getByText('This QR code is not set up')).toBeVisible();
   });
 
+  test.describe('on iPhone', () => {
+    test.use({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+
+    test('offers Apple Wallet and asks for an Apple pass', async ({ page }) => {
+      const requests = await mockApi(page, () => ({ ok: true, link: 'http://localhost:4173/style.css?pkpass' }));
+      await page.goto('/join.html?c=cafe-a');
+      await page.getByRole('button', { name: 'Add to Apple Wallet' }).click();
+      await expect(page).toHaveURL(/pkpass$/);
+      expect(requests).toEqual([{ action: 'join', cafe: 'cafe-a', wallet: 'apple' }]);
+    });
+  });
+
   test('asks for nothing personal', async ({ page }) => {
     await page.goto('/join.html?c=cafe-a');
     await expect(page.locator('input, textarea, select')).toHaveCount(0);

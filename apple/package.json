@@ -1,0 +1,14 @@
+{
+  "name": "wallet-stamp-card-apple",
+  "private": true,
+  "description": "Apple Wallet service for the stamp card: signs .pkpass files and runs Apple's pass update web service.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node index.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "passkit-generator": "^3.7.0"
+  }
+}

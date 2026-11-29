@@ -12,6 +12,7 @@ function memoryStore() {
   return {
     rows,
     get: (id) => (rows.has(id) ? { ...rows.get(id) } : null),
+    getByPass: (passId) => { const c = [...rows.values()].find((r) => r.passId === passId); return c ? { ...c } : null; },
     findByShort: (cafeId, short) => [...rows.values()].filter((c) => c.cafeId === cafeId && c.cardId.startsWith(short)).map((c) => ({ ...c })),
     insert: (c) => rows.set(c.cardId, { ...c }),
     save: (c) => rows.set(c.cardId, { ...c }),
@@ -28,6 +29,22 @@ function fakeWallet() {
   return w;
 }
 
+function memoryDevices() {
+  const regs = [];
+  return {
+    regs,
+    add: (device, token, passId) => {
+      const r = regs.find((x) => x.device === device && x.passId === passId);
+      if (r) { r.token = token; return false; }
+      regs.push({ device, token, passId });
+      return true;
+    },
+    remove: (device, passId) => { const i = regs.findIndex((x) => x.device === device && x.passId === passId); if (i >= 0) regs.splice(i, 1); },
+    passIdsFor: (device) => regs.filter((x) => x.device === device).map((x) => x.passId),
+    tokensFor: (passId) => regs.filter((x) => x.passId === passId).map((x) => x.token),
+  };
+}
+
 function setup() {
   const cafes = { [CAFE_A.id]: CAFE_A, [CAFE_B.id]: CAFE_B };
   const clock = { t: Date.parse('2026-11-28T09:00:00Z') };
@@ -37,14 +54,17 @@ function setup() {
     checkSecret: (cafe, token) => token === cafe.secret,
     store: memoryStore(),
     wallet: fakeWallet(),
+    apple: fakeWallet(),
+    devices: memoryDevices(),
+    checkService: (t) => t === 'service-secret',
     now: () => clock.t,
     newId: () => base32Encode([...randomBytes(16)]),
     withLock: (fn) => fn(),
     allowJoin: () => ++joins <= 5,
     minStampIntervalMs: 60_000,
   };
-  const join = (cafe = CAFE_A) => {
-    const res = handleRequest({ action: 'join', cafe: cafe.id }, deps);
+  const join = (cafe = CAFE_A, wallet) => {
+    const res = handleRequest({ action: 'join', cafe: cafe.id, ...(wallet && { wallet }) }, deps);
     const cards = [...deps.store.rows.values()];
     return { res, card: cards[cards.length - 1] };
   };
@@ -123,6 +143,10 @@ describe('join', () => {
   it('removes the card again if the wallet call fails', () => {
     const s = setup();
     s.deps.wallet.fail = true;
+    let locked = false;
+    s.deps.withLock = (fn) => { locked = true; try { return fn(); } finally { locked = false; } };
+    const remove = s.deps.store.remove;
+    s.deps.store.remove = (c) => { expect(locked).toBe(true); return remove(c); }; // deletes shift rows
     expect(s.join().res).toEqual({ ok: false, error: 'wallet_error' });
     expect(s.deps.store.rows.size).toBe(0);
   });
@@ -245,6 +269,69 @@ describe('redeem', () => {
   it('a different café cannot redeem the card', () => {
     fill();
     expect(s.redeem(card.cardId, CAFE_B)).toEqual({ ok: false, error: 'wrong_cafe' });
+  });
+});
+
+describe('iPhone (Apple Wallet) cards', () => {
+  const svc = (s, body) => handleRequest({ service: 'service-secret', ...body }, s.deps);
+
+  it('join marks the pass as Apple and uses the Apple provider only', () => {
+    const s = setup();
+    const { res, card } = s.join(CAFE_A, 'apple');
+    expect(res.ok).toBe(true);
+    expect(card.passId).toMatch(/^apple-[0-9A-Z]{26}$/);
+    expect(s.deps.apple.calls.map((c) => c[0])).toEqual(['createSaveLink']);
+    expect(s.deps.wallet.calls).toEqual([]);
+  });
+
+  it('stamp notifies the Apple provider, and redeem resets the same card', () => {
+    const s = setup();
+    const { card } = s.join(CAFE_B, 'apple');
+    for (let i = 0; i < 3; i++) { s.stamp(card.cardId, CAFE_B); s.tick(61_000); }
+    expect(s.deps.apple.calls.filter((c) => c[0] === 'updateCount')).toHaveLength(3);
+    const r = s.redeem(card.cardId, CAFE_B);
+    expect(r).toMatchObject({ ok: true, card: { count: 0, shortCode: formatShortCode(card.cardId) } });
+    expect(s.deps.store.rows.size).toBe(1); // no new card: the pass keeps its barcode
+    expect(s.deps.store.get(card.cardId)).toMatchObject({ count: 0, redeemed: false });
+    expect(s.deps.apple.calls.at(-1)[0]).toBe('markRedeemed');
+    expect(s.stamp(card.cardId, CAFE_B)).toMatchObject({ ok: true, card: { count: 1 } });
+    expect(s.deps.wallet.calls).toEqual([]);
+  });
+
+  it('service actions need the service secret', () => {
+    const s = setup();
+    const { card } = s.join(CAFE_A, 'apple');
+    expect(handleRequest({ action: 'applePass', passId: card.passId }, s.deps)).toEqual({ ok: false, error: 'unauthorised' });
+    expect(svc(s, { action: 'applePass', passId: card.passId, service: 'wrong' })).toEqual({ ok: false, error: 'unauthorised' });
+  });
+
+  it('applePass returns what the pass shows; Google passes are not served', () => {
+    const s = setup();
+    const { card } = s.join(CAFE_A, 'apple');
+    expect(svc(s, { action: 'applePass', passId: card.passId })).toEqual({ ok: true, pass: {
+      passId: card.passId, cardId: card.cardId, shortCode: formatShortCode(card.cardId),
+      count: 0, target: 9, cafeName: 'Cafe A', updatedAt: card.lastStampAt,
+    } });
+    const google = s.join().card;
+    expect(svc(s, { action: 'applePass', passId: google.passId })).toEqual({ ok: false, error: 'not_found' });
+  });
+
+  it('register, list changed passes, unregister', () => {
+    const s = setup();
+    const { card } = s.join(CAFE_A, 'apple');
+    expect(svc(s, { action: 'appleRegister', device: 'd1', pushToken: 't1', passId: card.passId })).toEqual({ ok: true, created: true });
+    expect(svc(s, { action: 'appleRegister', device: 'd1', pushToken: 't2', passId: card.passId })).toEqual({ ok: true, created: false });
+    expect(s.deps.devices.tokensFor(card.passId)).toEqual(['t2']);
+
+    const all = svc(s, { action: 'appleSerials', device: 'd1', since: '' });
+    expect(all).toEqual({ ok: true, serials: [card.passId], lastUpdated: String(card.lastStampAt) });
+    expect(svc(s, { action: 'appleSerials', device: 'd1', since: all.lastUpdated }).serials).toEqual([]);
+    s.tick(1000);
+    s.stamp(card.cardId);
+    expect(svc(s, { action: 'appleSerials', device: 'd1', since: all.lastUpdated }).serials).toEqual([card.passId]);
+
+    expect(svc(s, { action: 'appleUnregister', device: 'd1', passId: card.passId })).toEqual({ ok: true });
+    expect(s.deps.devices.regs).toEqual([]);
   });
 });
 

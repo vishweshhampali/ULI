@@ -66,3 +66,25 @@ Defaults confirmed by the human: stamp target 9 (per café), 60-second double-st
   `CAFE_ID`, `CAFE_NAME` and `CAFE_TARGET` and no longer deletes them. Rerunning it updates the name
   and target but keeps the staff secret. A new staff link comes only from `newStaffLink`, which is
   run on purpose.
+
+## 2026-11-28: Apple Wallet
+
+- **A small Cloud Run service (`apple/`) next to Apps Script, approved by the human.** Apps Script
+  can't serve a `.pkpass` file, can't read request headers or set status codes (Apple's pass web
+  service needs both), and can't send HTTP/2 pushes to APNs. The service only signs passes and
+  speaks those protocols. Cards stay in the Sheet; the service asks Apps Script for everything via
+  `applePass`, `appleRegister`, `appleUnregister` and `appleSerials`, authenticated by a shared
+  `SERVICE_SECRET`.
+- **Live count on iPhone stores device data, approved by the human.** A new tab `apple_devices`
+  keeps `device_id | push_token | pass_id` for each phone that added a pass; the row is deleted when
+  the phone unregisters. The join page says so.
+- **iPhone cards are marked by a `pass_id` that starts with `apple-`**, so the six approved card
+  columns stay as they are.
+- **After a reward, an iPhone card resets to 0 on the same card ID** (human's choice). A `.pkpass`
+  barcode can't be swapped like the Google pass, so the old-screenshot check does not apply on iPhone.
+- **The per-pass `authenticationToken` is HMAC(SERVICE_SECRET, pass ID)**, so nothing extra is stored.
+  Limit: `SERVICE_SECRET` can never change, or every issued iPhone pass stops updating.
+- **Cloud Run's request log is excluded** (deploy step), because it would keep IPs and device IDs.
+- **The signing key is stored unencrypted in Secret Manager**, so there is no passphrase to manage.
+- **No `changeMessage` on the stamp field**, so iPhone updates are silent like Google ones.
+- **Signing uses `passkit-generator`** (MIT). Node has no CMS signing built in.

@@ -8,11 +8,12 @@
 </head>
 <body>
 <h1>Get your stamp card</h1>
-<p>Collect stamps in Google Wallet. No app, no sign-up, no name or email.</p>
+<p>Collect stamps in your phone's wallet. No app, no sign-up, no name or email.</p>
 <button id="add" class="big">Add to Google Wallet</button>
 <div id="msg" class="msg hidden"></div>
 <p class="muted">We keep only a random card number, your stamp count and the time of your last stamp.
-Cards with no stamp for 12 months are deleted.</p>
+On iPhone we also keep the ID and update token Apple Wallet gives us, so your pass can show new stamps;
+they are deleted when you remove the pass. Cards with no stamp for 12 months are deleted.</p>
 
 <script type="module">
 import { call } from './api.js';
@@ -21,6 +22,10 @@ const cafe = new URLSearchParams(location.search).get('c') || '';
 const btn = document.getElementById('add');
 const msg = document.getElementById('msg');
 const show = (text) => { msg.textContent = text; msg.className = 'msg bad'; };
+// iPadOS reports itself as a Mac, so also check for touch.
+const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const label = apple ? 'Add to Apple Wallet' : 'Add to Google Wallet';
+btn.textContent = label;
 
 const errors = {
   unknown_cafe: 'This QR code is not set up. Please ask staff.',
@@ -33,11 +38,11 @@ if (!cafe) { btn.disabled = true; show(errors.unknown_cafe); }
 btn.addEventListener('click', async () => {
   btn.disabled = true;
   btn.textContent = 'Creating your card…';
-  const res = await call({ action: 'join', cafe });
+  const res = await call(apple ? { action: 'join', cafe, wallet: 'apple' } : { action: 'join', cafe });
   if (res.ok && res.link) { location.href = res.link; return; }
   show(errors[res.error] || 'Something went wrong. Please try again.');
   btn.disabled = false;
-  btn.textContent = 'Add to Google Wallet';
+  btn.textContent = label;
 });
 </script>
 </body>
