@@ -2,6 +2,8 @@
  * Google Sheet card store. One row per card, these columns and nothing else:
  *   card_id | cafe_id | pass_id | count | redeemed | last_stamp_at
  * No names, emails, phone numbers, device IDs, IP addresses or visit history.
+ * Rows are kept (no automatic deletion): a redeemed row keeps its count and last stamp
+ * time, so the rows sharing a pass_id are that card's whole history.
  */
 
 var STORE_COLS = ['card_id', 'cafe_id', 'pass_id', 'count', 'redeemed', 'last_stamp_at'];
@@ -53,6 +55,15 @@ function SheetStore(sheet) {
     remove: function (card) {
       var row = rowOf(card.cardId);
       if (row) sheet.deleteRow(row);
+    },
+    /** Deletes every row of one wallet pass (its current card and finished ones). Returns how many. */
+    removePass: function (passId) {
+      var rows = sheet.getRange(2, 3, Math.max(sheet.getLastRow() - 1, 1), 1)
+        .createTextFinder(passId).matchEntireCell(true).findAll()
+        .map(function (r) { return r.getRow(); })
+        .sort(function (a, b) { return b - a; }); // bottom up, so row numbers stay valid
+      rows.forEach(function (r) { sheet.deleteRow(r); });
+      return rows.length;
     }
   };
 }

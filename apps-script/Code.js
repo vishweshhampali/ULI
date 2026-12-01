@@ -8,7 +8,10 @@
  *   SHEET_ID                 set automatically on first run
  *   CAFES                    set by addCafe(); JSON {id: {id, name, target, secretHash}}
  *   CAFE_ID / CAFE_NAME / CAFE_TARGET   inputs for addCafe() and newStaffLink(); kept
+ *   REMOVE_CARD_CODE         input for removeCard(): the 8-character code a customer shows
  */
+
+var REPLAY_SECONDS = 10 * 60; // how long a stamp/redeem answer is kept for safe retries
 
 var JOINS_PER_MINUTE_PER_CAFE = 60;
 
@@ -21,7 +24,8 @@ function wallet_() {
   return GoogleWalletProvider({
     issuerId: p.getProperty('ISSUER_ID'),
     saKeyJson: p.getProperty('SA_KEY_JSON'),
-    logoUrl: p.getProperty('LOGO_URL')
+    logoUrl: p.getProperty('LOGO_URL'),
+    gridBaseUrl: p.getProperty('PAGES_BASE') ? pagesBase_() + '/assets/grid' : null
   });
 }
 
@@ -37,7 +41,7 @@ function safeEqual_(a, b) {
   return diff === 0;
 }
 
-/** 128 random bits: SHA-256 over two v4 UUIDs (SecureRandom), first 16 bytes, base32. */
+/** n random bytes (n <= 32): SHA-256 over three v4 UUIDs (SecureRandom), first n bytes. */
 function randomBytes_(n) {
   var seed = Utilities.getUuid() + Utilities.getUuid() + Utilities.getUuid();
   return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, seed).slice(0, n);
@@ -64,7 +68,16 @@ function deps_() {
       cache.put(key, String(n), 120);
       return n <= JOINS_PER_MINUTE_PER_CAFE;
     },
-    minStampIntervalMs: DEFAULT_MIN_STAMP_INTERVAL_MS
+    minStampIntervalMs: DEFAULT_MIN_STAMP_INTERVAL_MS,
+    // Answers to stamp/redeem requests, keyed by café and the page's random request ID,
+    // so a retry after a lost connection gets the same answer instead of a second stamp.
+    recall: function (key) {
+      var hit = CacheService.getScriptCache().get('req:' + key);
+      return hit ? JSON.parse(hit) : null;
+    },
+    remember: function (key, answer) {
+      CacheService.getScriptCache().put('req:' + key, JSON.stringify(answer), REPLAY_SECONDS);
+    }
   };
 }
 
@@ -155,4 +168,26 @@ function newStaffLink() {
   saveCafe_(cafe);
   Logger.log('New staff link for "' + cafe.name + '". The old link no longer works.');
   logStaffLink_(cafe, secret);
+}
+
+/**
+ * Removes a customer's card when they ask (see privacy.html): set CAFE_ID and
+ * REMOVE_CARD_CODE (the code under their QR, e.g. ABCD-EFGH), then run this.
+ * Deletes the card's row and its finished rows. The pass in their Wallet stops working.
+ */
+function removeCard() {
+  var id = (props_().getProperty('CAFE_ID') || '').trim();
+  if (!cafes_()[id]) throw new Error('Set CAFE_ID to an existing cafe first.');
+  var parsed = parseCardInput(props_().getProperty('REMOVE_CARD_CODE'));
+  if (!parsed) throw new Error('Set REMOVE_CARD_CODE to the code under the QR, e.g. ABCD-EFGH.');
+  var d = deps_();
+  var n = d.withLock(function () {
+    var cards = parsed.cardId ? [d.store.get(parsed.cardId)] : d.store.findByShort(id, parsed.short);
+    cards = cards.filter(function (c) { return c && c.cafeId === id && !c.redeemed; });
+    if (cards.length !== 1) return cards.length ? -1 : 0;
+    return d.store.removePass(cards[0].passId);
+  });
+  if (n === 0) throw new Error('No current card with that code at "' + id + '".');
+  if (n < 0) throw new Error('That code matches more than one card. Use the full code from a QR scan.');
+  Logger.log('Removed ' + n + ' row(s) for that card.');
 }

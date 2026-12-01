@@ -22,7 +22,7 @@ The full guide for non-developers comes in Phase 4.
 ## 2. Script Properties
 Keep `ISSUER_ID` and `SA_KEY_JSON`. Delete `SPIKE_SECRET` and `SPIKE_COUNT`. Add:
 - `LOGO_URL` = `https://vishweshhampali.github.io/ULI/web/assets/logo.png`
-- `PAGES_BASE` = `https://vishweshhampali.github.io/ULI/web`
+- `PAGES_BASE` = `https://vishweshhampali.github.io/ULI/web` (also used for the stamp-grid pictures)
 
 ## 3. Add a café
 1. Add the Script Properties `CAFE_ID` (for example `test-cafe`), `CAFE_NAME`, and optionally `CAFE_TARGET`. They are kept, and running `addCafe` again is safe.
@@ -41,3 +41,7 @@ The `/exec` URL stays the same, and it's already in `web/api.js`.
 3. On a staff phone, open the staff link, scan the pass and confirm. Time it.
 4. Stamp up to the target, redeem, and check the pass shows a new code and 0/target.
 5. Try to stamp a screenshot of the old pass. It should say "already redeemed".
+
+## 6. Remove a card (when a customer asks)
+Set the Script Properties `CAFE_ID` and `REMOVE_CARD_CODE` (the code under their QR, e.g. `ABCD-EFGH`),
+then run `removeCard` in the editor. Its rows are deleted and the pass stops working.

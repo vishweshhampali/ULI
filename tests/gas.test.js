@@ -172,7 +172,8 @@ it('join, stamp, redeem through doPost with the real Sheet store and Wallet prov
   expect(created.body).toMatchObject({
     id: `3388000000000000000.${passId}`,
     classId: '3388000000000000000.cafe_corner_cafe',
-    loyaltyPoints: { balance: { string: '0/3' } },
+    loyaltyPoints: { balance: { string: '0 / 3' } },
+    heroImage: { sourceUri: { uri: 'https://example.github.io/ULI/web/assets/grid/3-0.png' } },
     barcode: { type: 'QR_CODE', value: cardId, alternateText: `${cardId.slice(0, 4)}-${cardId.slice(4, 8)}` },
   });
 
@@ -192,7 +193,13 @@ it('join, stamp, redeem through doPost with the real Sheet store and Wallet prov
   }
   const patch = walletCalls().at(-1);
   expect(patch.method).toBe('patch');
-  expect(patch.body).toEqual({ loyaltyPoints: { label: 'Stamps', balance: { string: '3/3' } } });
+  expect(patch.body).toEqual({
+    loyaltyPoints: { label: 'Stamps', balance: { string: '3 / 3' } },
+    heroImage: {
+      sourceUri: { uri: 'https://example.github.io/ULI/web/assets/grid/3-3.png' },
+      contentDescription: { defaultValue: { language: 'en', value: '3 of 3 stamps' } },
+    },
+  });
   expect(patch.body).not.toHaveProperty('notifyPreference');
   expect(sheet.rows[1][3]).toBe(3);
 
@@ -204,6 +211,7 @@ it('join, stamp, redeem through doPost with the real Sheet store and Wallet prov
   const swap = walletCalls().at(-1);
   expect(swap.url).toContain(encodeURIComponent(`3388000000000000000.${passId}`));
   expect(swap.body.barcode.value).toBe(sheet.rows[2][0]);
+  expect(swap.body.heroImage.sourceUri.uri).toMatch(/grid\/3-0\.png$/);
 
   expect(post({ action: 'redeem', cafe: 'corner-cafe', token: secret, card: cardId })).toEqual({ ok: false, error: 'redeemed' });
 });
@@ -218,4 +226,41 @@ it('short-code lookup works against the Sheet', () => {
 
 it('a broken request returns a generic error without echoing input', () => {
   expect(ctx.doPost({ postData: { contents: '{not json' } }).body).toEqual({ ok: false, error: 'server_error' });
+});
+
+it('every stamp-grid picture the pass can point to exists', async () => {
+  const { existsSync } = await import('node:fs');
+  for (let t = 1; t <= 20; t++) {
+    for (let c = 0; c <= t; c++) expect(existsSync(new URL(`../web/assets/grid/${t}-${c}.png`, import.meta.url))).toBe(true);
+  }
+});
+
+it('a resent stamp through doPost (lost connection) is answered once', () => {
+  const secret = addCafe();
+  post({ action: 'join', cafe: 'corner-cafe' });
+  const cardId = sheet.rows[1][0];
+  const req = '0123456789abcdef0123456789abcdef';
+  const a = post({ action: 'stamp', cafe: 'corner-cafe', token: secret, card: cardId, req });
+  const b = post({ action: 'stamp', cafe: 'corner-cafe', token: secret, card: cardId, req });
+  expect(a).toMatchObject({ ok: true, card: { count: 1 } });
+  expect(b).toEqual({ ok: true, card: a.card });
+  expect(sheet.rows[1][3]).toBe(1);
+});
+
+it('removeCard deletes a card and its finished rows, nothing else', () => {
+  const secret = addCafe('corner-cafe', '1');
+  post({ action: 'join', cafe: 'corner-cafe' });
+  post({ action: 'join', cafe: 'corner-cafe' });
+  const [keep, gone] = [sheet.rows[1][0], sheet.rows[2][0]];
+  post({ action: 'stamp', cafe: 'corner-cafe', token: secret, card: gone });
+  post({ action: 'redeem', cafe: 'corner-cafe', token: secret, card: gone }); // adds a fresh row
+  const fresh = sheet.rows[3][0];
+  expect(sheet.rows).toHaveLength(4);
+
+  props.REMOVE_CARD_CODE = `${fresh.slice(0, 4)}-${fresh.slice(4, 8)}`.toLowerCase();
+  ctx.removeCard();
+  expect(sheet.rows.map((r) => r[0])).toEqual(['card_id', keep]);
+  expect(() => ctx.removeCard()).toThrow(/No current card/);
+  props.REMOVE_CARD_CODE = 'nonsense!';
+  expect(() => ctx.removeCard()).toThrow(/REMOVE_CARD_CODE/);
 });
