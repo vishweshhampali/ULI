@@ -45,3 +45,8 @@ The `/exec` URL stays the same, and it's already in `web/api.js`.
 ## 6. Remove a card (when a customer asks)
 Set the Script Properties `CAFE_ID` and `REMOVE_CARD_CODE` (the code under their QR, e.g. `ABCD-EFGH`),
 then run `removeCard` in the editor. Its rows are deleted and the pass stops working.
+
+## 7. Alerts
+Alerts go to the script owner's Gmail. To send them elsewhere, set `ALERT_EMAIL`. To change when the
+"unusual number of new cards" alert fires, set `ALERT_JOINS_PER_HOUR` (default 100).
+After pushing, run `testAlert` once in the editor: it asks for the email permission and sends a test.

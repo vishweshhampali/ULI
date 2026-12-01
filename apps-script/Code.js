@@ -9,17 +9,91 @@
  *   CAFES                    set by addCafe(); JSON {id: {id, name, target, secretHash}}
  *   CAFE_ID / CAFE_NAME / CAFE_TARGET   inputs for addCafe() and newStaffLink(); kept
  *   REMOVE_CARD_CODE         input for removeCard(): the 8-character code a customer shows
+ *   ALERT_EMAIL              optional; alerts go to the script owner if not set
+ *   ALERT_JOINS_PER_HOUR     optional; new cards per café per hour that trigger an alert (default 100)
  */
 
 var REPLAY_SECONDS = 10 * 60; // how long a stamp/redeem answer is kept for safe retries
 
 var JOINS_PER_MINUTE_PER_CAFE = 60;
+var DEFAULT_ALERT_JOINS_PER_HOUR = 100;
+var ALERT_QUIET_SECONDS = 6 * 60 * 60; // at most one email per kind of alert every 6 hours
 
 function props_() { return PropertiesService.getScriptProperties(); }
 
 function cafes_() { return JSON.parse(props_().getProperty('CAFES') || '{}'); }
 
+/**
+ * Emails the owner, at most once per `kind` every 6 hours. Alerts are for the person running
+ * the service, never for customers, and say nothing about any customer.
+ */
+function alertOwner_(kind, subject, body) {
+  var cache = CacheService.getScriptCache();
+  if (cache.get('alert:' + kind)) return;
+  cache.put('alert:' + kind, '1', ALERT_QUIET_SECONDS);
+  try {
+    var to = props_().getProperty('ALERT_EMAIL') || Session.getEffectiveUser().getEmail();
+    MailApp.sendEmail(to, '[Stamp card] ' + subject, body + '\n\nYou get at most one email like this every 6 hours.');
+  } catch (e) {
+    console.error('alert email failed: ' + e);
+  }
+}
+
+/** Counts joins per café per minute (the limit) and per hour (the alert). Stores no caller data. */
+function allowJoin_(cafeId) {
+  var cache = CacheService.getScriptCache();
+  var now = Date.now();
+  var bump = function (key, seconds) {
+    var n = Number(cache.get(key) || 0) + 1;
+    cache.put(key, String(n), seconds);
+    return n;
+  };
+  var perMinute = bump('join:' + cafeId + ':' + Math.floor(now / 60000), 120);
+  var perHour = bump('joinh:' + cafeId + ':' + Math.floor(now / 3600000), 7200);
+  var hourAlert = Number(props_().getProperty('ALERT_JOINS_PER_HOUR')) || DEFAULT_ALERT_JOINS_PER_HOUR;
+
+  if (perMinute > JOINS_PER_MINUTE_PER_CAFE) {
+    alertOwner_('limit:' + cafeId, 'Join limit hit at ' + cafeId,
+      'More than ' + JOINS_PER_MINUTE_PER_CAFE + ' new cards were requested for "' + cafeId + '" within one minute. ' +
+      'Extra requests are being refused with "busy".\n\n' + joinAdvice_(cafeId));
+  } else if (perHour === hourAlert) {
+    alertOwner_('hour:' + cafeId, 'Unusual number of new cards at ' + cafeId,
+      hourAlert + ' new cards were created for "' + cafeId + '" within the last hour. A normal café sees a handful.\n\n' +
+      joinAdvice_(cafeId));
+  }
+  return perMinute <= JOINS_PER_MINUTE_PER_CAFE;
+}
+
+function joinAdvice_(cafeId) {
+  return 'If this is not a real rush, someone may be calling the public join page in a loop. ' +
+    'Each new card uses part of the daily Google quota that keeps every pass up to date.\n' +
+    'Check the "cards" Sheet for a burst of rows with cafe_id "' + cafeId + '" and count 0.';
+}
+
+/** Wraps a wallet provider so a failure (for example the daily quota running out) emails the owner. */
+function alertingWallet_(provider) {
+  var wrapped = {};
+  Object.keys(provider).forEach(function (name) {
+    wrapped[name] = function () {
+      try {
+        return provider[name].apply(null, arguments);
+      } catch (e) {
+        alertOwner_('wallet', 'Google Wallet updates are failing',
+          'A call to Google Wallet (' + name + ') failed:\n' + String(e.message || e).slice(0, 300) + '\n\n' +
+          'Stamps are still saved in the Sheet; passes catch up on the next stamp once Wallet works again. ' +
+          'If the error mentions a quota or "too many times", the daily limit has run out and resets within 24 hours.');
+        throw e;
+      }
+    };
+  });
+  return wrapped;
+}
+
 function wallet_() {
+  return alertingWallet_(rawWallet_());
+}
+
+function rawWallet_() {
   var p = props_();
   return GoogleWalletProvider({
     issuerId: p.getProperty('ISSUER_ID'),
@@ -61,13 +135,7 @@ function deps_() {
       lock.waitLock(10000);
       try { return fn(); } finally { lock.releaseLock(); }
     },
-    allowJoin: function (cafeId) {
-      var cache = CacheService.getScriptCache();
-      var key = 'join:' + cafeId + ':' + Math.floor(Date.now() / 60000);
-      var n = Number(cache.get(key) || 0) + 1;
-      cache.put(key, String(n), 120);
-      return n <= JOINS_PER_MINUTE_PER_CAFE;
-    },
+    allowJoin: allowJoin_,
     minStampIntervalMs: DEFAULT_MIN_STAMP_INTERVAL_MS,
     // Answers to stamp/redeem requests, keyed by café and the page's random request ID,
     // so a retry after a lost connection gets the same answer instead of a second stamp.
@@ -190,4 +258,11 @@ function removeCard() {
   if (n === 0) throw new Error('No current card with that code at "' + id + '".');
   if (n < 0) throw new Error('That code matches more than one card. Use the full code from a QR scan.');
   Logger.log('Removed ' + n + ' row(s) for that card.');
+}
+
+/** Sends a test alert, so you can check where alerts go. Run it once after setting up. */
+function testAlert() {
+  CacheService.getScriptCache().remove('alert:test');
+  alertOwner_('test', 'Test alert', 'Alerts from your stamp card service will arrive here.');
+  Logger.log('Test alert sent to ' + (props_().getProperty('ALERT_EMAIL') || Session.getEffectiveUser().getEmail()));
 }

@@ -87,3 +87,10 @@ Defaults confirmed by the human: stamp target 9 (per café), 60-second double-st
 - **Privacy page** at `privacy.html`, linked from the join page.
 - **CI on GitHub Actions** runs Vitest (which also checks every grid picture exists) and the
   Playwright tests. Testing only: live stamping never runs on GitHub Actions.
+- **Owner alerts by email instead of a lower join limit (human's choice).** The join limit stays at
+  60 per café per minute. The owner gets an email (Apps Script `MailApp`, to `ALERT_EMAIL` or the
+  script owner) when: a café hits the per-minute limit; a café reaches `ALERT_JOINS_PER_HOUR` new cards
+  in one hour (default 100); or a Google Wallet call fails, which is how a used-up daily quota shows.
+  At most one email per kind every 6 hours. Counters live in CacheService and hold only numbers per
+  café, no caller data. Alerts go to the operator only; customers still get no messages of any kind.
+  Needs two new scopes: `script.send_mail` and `userinfo.email` (to find the owner's address).

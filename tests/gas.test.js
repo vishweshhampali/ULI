@@ -43,7 +43,7 @@ function fakeSheet() {
   return sheet;
 }
 
-let ctx, props, fetches, sheet, logs;
+let ctx, props, fetches, sheet, logs, mails, walletDown;
 
 beforeEach(() => {
   props = {
@@ -54,6 +54,8 @@ beforeEach(() => {
   };
   fetches = [];
   logs = [];
+  mails = [];
+  walletDown = false;
   sheet = fakeSheet();
   const cache = new Map();
   ctx = vm.createContext({
@@ -64,7 +66,9 @@ beforeEach(() => {
       setProperty: (k, v) => { props[k] = String(v); },
       deleteProperty: (k) => { delete props[k]; },
     }) },
-    CacheService: { getScriptCache: () => ({ get: (k) => cache.get(k) ?? null, put: (k, v) => cache.set(k, v) }) },
+    CacheService: { getScriptCache: () => ({ get: (k) => cache.get(k) ?? null, put: (k, v) => cache.set(k, v), remove: (k) => cache.delete(k) }) },
+    MailApp: { sendEmail: (to, subject, body) => mails.push({ to, subject, body }) },
+    Session: { getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     SpreadsheetApp: { openById: () => ({ getSheetByName: () => sheet }), create: () => ({ getId: () => 'sheet1', getSheetByName: () => sheet }) },
     Logger: { log: (s) => logs.push(s) },
@@ -81,6 +85,7 @@ beforeEach(() => {
     UrlFetchApp: { fetch: (url, opts) => {
       fetches.push({ url, method: opts.method, body: opts.payload && typeof opts.payload === 'string' ? JSON.parse(opts.payload) : opts.payload });
       if (url.includes('oauth2')) return { getResponseCode: () => 200, getContentText: () => '{"access_token":"tok"}' };
+      if (walletDown) return { getResponseCode: () => 429, getContentText: () => 'quota exceeded' };
       return { getResponseCode: () => 200, getContentText: () => '{}' };
     } },
   });
@@ -263,4 +268,59 @@ it('removeCard deletes a card and its finished rows, nothing else', () => {
   expect(() => ctx.removeCard()).toThrow(/No current card/);
   props.REMOVE_CARD_CODE = 'nonsense!';
   expect(() => ctx.removeCard()).toThrow(/REMOVE_CARD_CODE/);
+});
+
+it('emails the owner once when the per-minute join limit is hit', () => {
+  addCafe();
+  const results = Array.from({ length: 65 }, () => post({ action: 'join', cafe: 'corner-cafe' }));
+  expect(results.filter((r) => r.error === 'busy')).toHaveLength(5);
+  expect(mails).toHaveLength(1);
+  expect(mails[0]).toMatchObject({ to: 'owner@example.com', subject: '[Stamp card] Join limit hit at corner-cafe' });
+});
+
+it('emails the owner when a café gets an unusual number of cards in an hour', () => {
+  addCafe();
+  props.ALERT_JOINS_PER_HOUR = '20';
+  props.ALERT_EMAIL = 'alerts@example.com';
+  const realNow = Date.now;
+  let t = Date.parse('2026-12-01T10:00:00Z');
+  ctx.Date.now = () => t;
+  try {
+    for (let i = 0; i < 30; i++) { post({ action: 'join', cafe: 'corner-cafe' }); t += 60_000 / 10; } // 10 a minute
+  } finally { ctx.Date.now = realNow; }
+  expect(mails).toHaveLength(1);
+  expect(mails[0]).toMatchObject({ to: 'alerts@example.com', subject: '[Stamp card] Unusual number of new cards at corner-cafe' });
+  expect(mails[0].body).toContain('20 new cards');
+});
+
+it('normal traffic sends no alert', () => {
+  addCafe();
+  for (let i = 0; i < 10; i++) post({ action: 'join', cafe: 'corner-cafe' });
+  expect(mails).toHaveLength(0);
+});
+
+it('emails the owner once when Wallet calls fail; the stamp is still saved', () => {
+  const secret = addCafe('corner-cafe', '9');
+  post({ action: 'join', cafe: 'corner-cafe' });
+  const cardId = sheet.rows[1][0];
+  walletDown = true;
+  const realNow = Date.now;
+  let t = realNow();
+  ctx.Date.now = () => t;
+  try {
+    for (let i = 1; i <= 2; i++) {
+      expect(post({ action: 'stamp', cafe: 'corner-cafe', token: secret, card: cardId })).toMatchObject({ ok: true, walletSynced: false, card: { count: i } });
+      t += 61_000;
+    }
+  } finally { ctx.Date.now = realNow; }
+  expect(mails).toHaveLength(1);
+  expect(mails[0].subject).toBe('[Stamp card] Google Wallet updates are failing');
+  expect(mails[0].body).toContain('429');
+  expect(mails[0].body).not.toContain(cardId);
+});
+
+it('testAlert sends a test email', () => {
+  ctx.testAlert();
+  ctx.testAlert();
+  expect(mails.map((m) => m.subject)).toEqual(['[Stamp card] Test alert', '[Stamp card] Test alert']);
 });
