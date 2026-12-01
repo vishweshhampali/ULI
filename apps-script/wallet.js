@@ -7,7 +7,7 @@
  *   updateCount(card, cafe)             show the card's current count
  *   markRedeemed(oldCard, newCard, cafe) switch the pass over to the fresh card
  *
- * Config (Script Properties): ISSUER_ID, SA_KEY_JSON, LOGO_URL.
+ * Config (Script Properties): ISSUER_ID, SA_KEY_JSON, LOGO_URL, PAGES_BASE (for the stamp-grid pictures).
  */
 
 var GW_API = 'https://walletobjects.googleapis.com/walletobjects/v1';
@@ -56,7 +56,16 @@ function GoogleWalletProvider(config) {
 
   function classId(cafe) { return issuer + '.cafe_' + cafe.id.replace(/-/g, '_'); }
   function objectId(card) { return issuer + '.' + card.passId; }
-  function points(card, cafe) { return { label: 'Stamps', balance: { string: card.count + '/' + cafe.target } }; }
+  function points(card, cafe) { return { label: 'Stamps', balance: { string: card.count + ' / ' + cafe.target } }; }
+  // Stamp-grid picture for this count, pre-made by scripts/grid.mjs and served by GitHub Pages.
+  function grid(card, cafe) {
+    if (!config.gridBaseUrl) return undefined;
+    var count = Math.min(card.count, cafe.target);
+    return {
+      sourceUri: { uri: config.gridBaseUrl + '/' + cafe.target + '-' + count + '.png' },
+      contentDescription: { defaultValue: { language: 'en', value: count + ' of ' + cafe.target + ' stamps' } }
+    };
+  }
   function barcode(card) { return { type: 'QR_CODE', value: card.cardId, alternateText: formatShortCode(card.cardId) }; }
 
   return {
@@ -80,6 +89,7 @@ function GoogleWalletProvider(config) {
         classId: classId(cafe),
         state: 'ACTIVE',
         loyaltyPoints: points(card, cafe),
+        heroImage: grid(card, cafe),
         barcode: barcode(card)
       }), 'createPass');
       var jwt = sign({
@@ -95,13 +105,15 @@ function GoogleWalletProvider(config) {
     // Plain PATCH with no notifyPreference: silent (confirmed in Phase 0).
     updateCount: function (card, cafe) {
       must(call('patch', '/loyaltyObject/' + encodeURIComponent(objectId(card)), {
-        loyaltyPoints: points(card, cafe)
+        loyaltyPoints: points(card, cafe),
+        heroImage: grid(card, cafe)
       }), 'updateCount');
     },
 
     markRedeemed: function (oldCard, newCard, cafe) {
       must(call('patch', '/loyaltyObject/' + encodeURIComponent(objectId(newCard)), {
         loyaltyPoints: points(newCard, cafe),
+        heroImage: grid(newCard, cafe),
         barcode: barcode(newCard)
       }), 'markRedeemed');
     }

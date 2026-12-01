@@ -6,7 +6,8 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "vendor": "node scripts/vendor.mjs",
-    "push": "clasp push"
+    "push": "clasp push",
+    "grid": "node scripts/grid.mjs"
   },
   "devDependencies": {
     "@google/clasp": "^3.4.1",
