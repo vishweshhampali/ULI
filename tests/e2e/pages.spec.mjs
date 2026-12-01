@@ -49,7 +49,9 @@ test.describe('stamp page', () => {
     await page.getByRole('button', { name: 'Confirm stamp' }).click();
     await expect(page.locator('#resultMsg')).toHaveText('Stamped.');
     await expect(page.locator('#resultCount')).toHaveText('4/9');
-    expect(requests).toEqual([{ action: 'stamp', cafe: 'cafe-a', token: 'SECRET123', card: '7k3q-w9xb' }]);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ action: 'stamp', cafe: 'cafe-a', token: 'SECRET123', card: '7k3q-w9xb' });
+    expect(requests[0].req).toMatch(/^[0-9a-f]{32}$/);
     await expect(page.getByRole('button', { name: 'Give reward and reset card' })).toBeHidden();
 
     await page.getByRole('button', { name: 'Next customer' }).click();
@@ -83,6 +85,7 @@ test.describe('stamp page', () => {
     await expect(page.getByRole('button', { name: 'Give reward and reset card' })).toBeHidden();
     expect(requests.map((r) => r.action)).toEqual(['stamp', 'redeem']);
     expect(requests[1].card).toBe(CARD);
+    expect(requests[1].req).not.toBe(requests[0].req);
   });
 
   for (const [error, text] of [
@@ -102,13 +105,41 @@ test.describe('stamp page', () => {
     });
   }
 
-  test('says nothing was saved when offline', async ({ page }) => {
-    await page.route('https://script.google.com/**', (route) => route.abort());
+  test('lost connection: retries quietly, then "Try again" resends the same request', async ({ page }) => {
+    const sent = [];
+    let online = false;
+    await page.route('https://script.google.com/**', async (route) => {
+      sent.push(JSON.parse(route.request().postData()));
+      if (!online) return route.abort();
+      await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
+        body: JSON.stringify({ ok: true, card: card(5) }) });
+    });
     await page.goto('/stamp.html#c=cafe-a&k=S');
     await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
     await page.getByRole('button', { name: 'Use code' }).click();
     await page.getByRole('button', { name: 'Confirm stamp' }).click();
-    await expect(page.locator('#resultMsg')).toContainText('Nothing was saved');
+    await expect(page.locator('#resultMsg')).toHaveText('Not confirmed: no answer from the server.', { timeout: 10_000 });
+    await expect(page.getByText('never stamped twice')).toBeVisible();
+    expect(sent).toHaveLength(3); // first try plus two quiet retries
+
+    online = true;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.locator('#resultMsg')).toHaveText('Stamped.');
+    await expect(page.locator('#resultCount')).toHaveText('5/9');
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeHidden();
+    expect(new Set(sent.map((b) => b.req)).size).toBe(1); // every attempt was the same request
+  });
+
+  test('a server error is retried with the same request too', async ({ page }) => {
+    let n = 0;
+    const requests = await mockApi(page, () => (++n === 1 ? { ok: false, error: 'server_error' } : { ok: true, card: card(2) }));
+    await page.goto('/stamp.html#c=cafe-a&k=S');
+    await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
+    await page.getByRole('button', { name: 'Use code' }).click();
+    await page.getByRole('button', { name: 'Confirm stamp' }).click();
+    await expect(page.locator('#resultMsg')).toHaveText('Stamped.');
+    expect(requests).toHaveLength(2);
+    expect(requests[1].req).toBe(requests[0].req);
   });
 });
 
@@ -127,6 +158,13 @@ test.describe('join page', () => {
     await page.goto('/join.html?c=nope');
     await page.getByRole('button', { name: 'Add to Google Wallet' }).click();
     await expect(page.getByText('This QR code is not set up')).toBeVisible();
+  });
+
+  test('links to the privacy page, which promises no tracking', async ({ page }) => {
+    await page.goto('/join.html?c=cafe-a');
+    await page.getByRole('link', { name: 'Privacy' }).click();
+    await expect(page).toHaveURL(/privacy\.html$/);
+    await expect(page.getByText('No device ID, IP address or location.')).toBeVisible();
   });
 
   test('asks for nothing personal', async ({ page }) => {

@@ -35,6 +35,8 @@
 <section id="result" class="hidden">
   <div id="resultMsg" class="msg"></div>
   <div id="resultCount" class="count"></div>
+  <button id="retry" class="big hidden">Try again</button>
+  <p id="retryNote" class="muted hidden">Safe to tap: the same request is sent again, so the card is never stamped twice.</p>
   <button id="doRedeem" class="big hidden">Give reward and reset card</button>
   <button id="next" class="secondary">Next customer</button>
 </section>
@@ -61,15 +63,35 @@ const ERRORS = {
   not_found: 'Card not found. Check the code and try again.',
   wrong_cafe: 'This card belongs to a different café.',
   redeemed: 'This card was already redeemed. Ask the customer to open their pass again: it now shows a new code.',
-  too_soon: 'Already stamped in the last minute.',
+  too_soon: 'Already stamped in the last minute. No new stamp was added.',
   ambiguous: 'That code matches more than one card. Please scan the QR instead.',
   bad_code: "That doesn't look like a card code.",
   not_full: 'The card is not full yet.',
-  network: 'No connection. Nothing was saved. Try again.',
+  network: 'Not confirmed: no answer from the server.',
+  server_error: 'Not confirmed: the server had a problem.',
 };
+// Errors where we can't know whether the server acted: retry with the same request ID.
+const UNSURE = ['network', 'server_error'];
 
 let scanner = null;
 let current = null; // the scanned card ID or typed code
+let pending = null; // last request sent, kept so "Try again" resends it unchanged
+
+// A random ID per tap of Confirm. The server answers a repeat of the same ID with
+// its first answer, so resending after a lost connection never stamps twice.
+const newReq = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Sends the request, quietly retrying twice if the answer is lost. */
+async function send(body) {
+  let res;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await wait(1500);
+    res = await call(body);
+    if (!UNSURE.includes(res.error)) break;
+  }
+  return res;
+}
 
 const fmt = (raw) => {
   const s = raw.toUpperCase().replace(/[\s-]/g, '').slice(0, 8);
@@ -114,6 +136,9 @@ function askConfirm(card) {
 function showResult(res, okText) {
   const box = $('resultMsg');
   $('doRedeem').classList.add('hidden');
+  const unsure = !res.ok && UNSURE.includes(res.error);
+  $('retry').classList.toggle('hidden', !unsure);
+  $('retryNote').classList.toggle('hidden', !unsure);
   $('resultCount').textContent = res.card ? `${res.card.count}/${res.card.target}` : '';
   if (res.ok) {
     box.className = 'msg ok';
@@ -145,17 +170,34 @@ $('manual').addEventListener('submit', (e) => {
   askConfirm(code);
 });
 
+const OK_TEXT = {
+  stamp: (res) => (res.card?.full ? 'Stamped. Card is now full!' : 'Stamped.'),
+  redeem: () => 'Reward given. The card is reset to 0.',
+};
+
+async function run(body) {
+  pending = body;
+  const res = await send(body);
+  showResult(res, OK_TEXT[body.action](res));
+}
+
 $('doStamp').addEventListener('click', async () => {
   $('doStamp').disabled = true;
-  const res = await call({ action: 'stamp', cafe: staff.cafe, token: staff.token, card: current });
-  showResult(res, res.card?.full ? 'Stamped. Card is now full!' : 'Stamped.');
+  await run({ action: 'stamp', cafe: staff.cafe, token: staff.token, card: current, req: newReq() });
 });
 
 $('doRedeem').addEventListener('click', async () => {
   $('doRedeem').disabled = true;
-  const res = await call({ action: 'redeem', cafe: staff.cafe, token: staff.token, card: current });
+  await run({ action: 'redeem', cafe: staff.cafe, token: staff.token, card: current, req: newReq() });
   $('doRedeem').disabled = false;
-  showResult(res, 'Reward given. The card is reset to 0.');
+});
+
+$('retry').addEventListener('click', async () => {
+  $('retry').disabled = true;
+  $('resultMsg').className = 'msg';
+  $('resultMsg').textContent = 'Checking…';
+  await run(pending);
+  $('retry').disabled = false;
 });
 
 $('cancel').addEventListener('click', startScanning);

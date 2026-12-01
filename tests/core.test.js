@@ -42,14 +42,17 @@ function setup() {
     withLock: (fn) => fn(),
     allowJoin: () => ++joins <= 5,
     minStampIntervalMs: 60_000,
+    answers: new Map(),
+    recall: (k) => deps.answers.get(k) ?? null,
+    remember: (k, v) => deps.answers.set(k, JSON.parse(JSON.stringify(v))),
   };
   const join = (cafe = CAFE_A) => {
     const res = handleRequest({ action: 'join', cafe: cafe.id }, deps);
     const cards = [...deps.store.rows.values()];
     return { res, card: cards[cards.length - 1] };
   };
-  const stamp = (card, cafe = CAFE_A, token = cafe.secret) => handleRequest({ action: 'stamp', cafe: cafe.id, token, card }, deps);
-  const redeem = (card, cafe = CAFE_A, token = cafe.secret) => handleRequest({ action: 'redeem', cafe: cafe.id, token, card }, deps);
+  const stamp = (card, cafe = CAFE_A, token = cafe.secret, req) => handleRequest({ action: 'stamp', cafe: cafe.id, token, card, req }, deps);
+  const redeem = (card, cafe = CAFE_A, token = cafe.secret, req) => handleRequest({ action: 'redeem', cafe: cafe.id, token, card, req }, deps);
   const tick = (ms) => { clock.t += ms; };
   return { deps, join, stamp, redeem, tick };
 }
@@ -245,6 +248,56 @@ describe('redeem', () => {
   it('a different café cannot redeem the card', () => {
     fill();
     expect(s.redeem(card.cardId, CAFE_B)).toEqual({ ok: false, error: 'wrong_cafe' });
+  });
+});
+
+describe('safe retries (same request ID)', () => {
+  const REQ = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+  let s, card;
+  const fill = () => { for (let i = 0; i < 9; i++) { s.stamp(card.cardId); s.tick(61_000); } };
+  beforeEach(() => { s = setup(); card = s.join().card; });
+
+  it('resending a stamp returns the first answer and adds no second stamp', () => {
+    const first = s.stamp(card.cardId, CAFE_A, CAFE_A.secret, REQ);
+    expect(first).toMatchObject({ ok: true, card: { count: 1 } });
+    s.tick(5_000);
+    const again = s.stamp(card.cardId, CAFE_A, CAFE_A.secret, REQ);
+    expect(again).toEqual({ ok: true, card: first.card });
+    s.tick(120_000); // even after the double-stamp guard has passed
+    expect(s.stamp(card.cardId, CAFE_A, CAFE_A.secret, REQ)).toEqual({ ok: true, card: first.card });
+    expect(s.deps.store.get(card.cardId).count).toBe(1);
+    expect(s.deps.wallet.calls.filter((c) => c[0] === 'updateCount')).toHaveLength(1);
+  });
+
+  it('a new request ID is a new stamp', () => {
+    s.stamp(card.cardId, CAFE_A, CAFE_A.secret, REQ);
+    s.tick(61_000);
+    expect(s.stamp(card.cardId, CAFE_A, CAFE_A.secret, REQ.replace('a1', 'ff'))).toMatchObject({ ok: true, card: { count: 2 } });
+  });
+
+  it('resending a redeem returns the same fresh card and issues only one', () => {
+    fill();
+    const first = s.redeem(card.cardId, CAFE_A, CAFE_A.secret, REQ);
+    expect(first.ok).toBe(true);
+    expect(s.redeem(card.cardId, CAFE_A, CAFE_A.secret, REQ)).toEqual({ ok: true, card: first.card });
+    expect([...s.deps.store.rows.values()]).toHaveLength(2);
+  });
+
+  it('a request ID from another café or for another action is not shared', () => {
+    const b = s.join(CAFE_B).card;
+    s.stamp(card.cardId, CAFE_A, CAFE_A.secret, REQ);
+    expect(s.stamp(b.cardId, CAFE_B, CAFE_B.secret, REQ)).toMatchObject({ ok: true, card: { count: 1, target: 3 } });
+    expect(s.redeem(card.cardId, CAFE_A, CAFE_A.secret, REQ)).toEqual({ ok: false, error: 'not_full' });
+  });
+
+  it('a wrong secret never gets a remembered answer', () => {
+    s.stamp(card.cardId, CAFE_A, CAFE_A.secret, REQ);
+    expect(s.stamp(card.cardId, CAFE_A, 'wrong', REQ)).toEqual({ ok: false, error: 'unauthorised' });
+  });
+
+  it('ignores a malformed request ID (old pages keep working)', () => {
+    expect(s.stamp(card.cardId, CAFE_A, CAFE_A.secret, 'short')).toMatchObject({ ok: true });
+    expect(s.deps.answers.size).toBe(0);
   });
 });
 

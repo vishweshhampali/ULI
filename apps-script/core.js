@@ -12,7 +12,13 @@
  *   withLock(fn)         -> runs fn while holding the script lock
  *   allowJoin(cafeId)    -> boolean (rate limit)
  *   minStampIntervalMs   -> number
+ *   recall(key)          -> earlier answer for this request ID, or null   (optional)
+ *   remember(key, ans)   -> keep the answer for a few minutes             (optional)
  * }
+ *
+ * Stamp and redeem requests may carry `req`, a random ID made by the stamping page for
+ * each tap of Confirm. Resending the same `req` (after a lost connection) returns the
+ * first answer and never stamps twice.
  */
 
 var CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -21,6 +27,7 @@ var SHORT_LEN = 8; // 40 bits
 var DEFAULT_TARGET = 9;
 var DEFAULT_MIN_STAMP_INTERVAL_MS = 60 * 1000;
 var CAFE_ID_RE = /^[a-z0-9-]{2,32}$/;
+var REQ_ID_RE = /^[A-Za-z0-9]{16,64}$/;
 
 /** Bytes (signed or unsigned ints) to Crockford base32, no padding. */
 function base32Encode(bytes) {
@@ -149,13 +156,38 @@ function findCard_(parsed, cafe, store) {
   return { card: matches[0] || null };
 }
 
+/**
+ * Runs `decide` under the lock, at most once per request ID. The answer (taken from the
+ * Sheet, which is the truth) is remembered before the lock is released, so a retry
+ * that arrives at any later moment gets the same answer.
+ */
+function onceUnderLock_(body, cafe, deps, decide) {
+  var key = REQ_ID_RE.test(String(body.req || '')) && deps.recall && deps.remember
+    ? body.action + ':' + cafe.id + ':' + body.req : null;
+  return deps.withLock(function () {
+    if (key) {
+      var earlier = deps.recall(key);
+      if (earlier) return { replay: earlier };
+    }
+    var result = decide();
+    if (key) deps.remember(key, answerOf_(result, cafe));
+    return result;
+  });
+}
+
+/** What the stamping page is told, without the wallet sync flag. */
+function answerOf_(result, cafe) {
+  if (!result.ok) return result;
+  return { ok: true, card: cardView_(result.fresh || result.card, cafe) };
+}
+
 function handleStamp_(body, deps) {
   var cafe = authCafe_(body, deps);
   if (!cafe) return { ok: false, error: 'unauthorised' };
   var parsed = parseCardInput(body.card);
   if (!parsed) return { ok: false, error: 'bad_code' };
 
-  var result = deps.withLock(function () {
+  var result = onceUnderLock_(body, cafe, deps, function () {
     var found = findCard_(parsed, cafe, deps.store);
     if (found.error) return { ok: false, error: found.error };
     var card = found.card;
@@ -168,6 +200,7 @@ function handleStamp_(body, deps) {
     deps.store.save(card);
     return { ok: true, card: card };
   });
+  if (result.replay) return result.replay;
   if (!result.ok) return result;
 
   // Outside the lock: the Sheet is the truth, the pass is only a display.
@@ -182,7 +215,7 @@ function handleRedeem_(body, deps) {
   var parsed = parseCardInput(body.card);
   if (!parsed) return { ok: false, error: 'bad_code' };
 
-  var result = deps.withLock(function () {
+  var result = onceUnderLock_(body, cafe, deps, function () {
     var found = findCard_(parsed, cafe, deps.store);
     if (found.error) return { ok: false, error: found.error };
     var old = found.card;
@@ -201,6 +234,7 @@ function handleRedeem_(body, deps) {
     deps.store.insert(fresh);
     return { ok: true, old: old, fresh: fresh };
   });
+  if (result.replay) return result.replay;
   if (!result.ok) return result;
 
   var synced = true;
