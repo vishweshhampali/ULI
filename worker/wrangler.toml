@@ -2,16 +2,19 @@
 # Secrets are set with `npx wrangler secret put NAME` and never stored here:
 #   SA_KEY_JSON      Google service-account key JSON (Wallet)
 #   SERVICE_SECRET   only for the one-time import from Apps Script (can be deleted afterwards)
+#   ADMIN_EMAILS     comma-separated Google accounts that see service alerts on start.html
+#                    (a secret only so the operator's email is not in this public repo)
 name = "stamp-card"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 workers_dev = true
+preview_urls = false
 
 [vars]
 ISSUER_ID = "3388000000023237736"
 PAGES_BASE = "https://vishweshhampali.github.io/ULI/web"
 ALLOWED_ORIGINS = "https://vishweshhampali.github.io"
-GOOGLE_CLIENT_ID = ""   # OAuth client ID for cafÃ© sign-in (set after creating it)
+GOOGLE_CLIENT_ID = ""   # OAuth client ID for café sign-in (set after creating it)
 
 [[d1_databases]]
 binding = "DB"
