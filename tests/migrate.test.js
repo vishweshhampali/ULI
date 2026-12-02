@@ -1,4 +1,4 @@
-// Runs apps-script/exporter.js in a sandbox with fake Google services and a fake Worker.
+// Runs apps-script/migrate.js in a sandbox with fake Google services and a fake Worker.
 import { it, expect, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -79,65 +79,12 @@ beforeEach(() => {
       return { getResponseCode: () => (out ? 200 : 404), getContentText: () => JSON.stringify(out || {}) };
     } },
   });
-  for (const f of ['store.js', 'exporter.js']) vm.runInContext(readFileSync(new URL(`../apps-script/${f}`, import.meta.url), 'utf8'), ctx, { filename: f });
-});
-
-it('emails pending alerts once and acknowledges them', () => {
-  props.EXPORT_HOUR_UTC = String((new Date().getUTCHours() + 1) % 24);
-  ctx.hourly();
-  ctx.hourly();
-  expect(mails).toHaveLength(1);
-  expect(mails[0]).toMatchObject({ to: 'me@example.com', subject: '[Stamp card] Google Wallet calls are failing' });
-  expect(worker.acked).toEqual([7]);
-  expect(new Set(worker.auth)).toEqual(new Set(['Bearer svc']));
-});
-
-it('creates a read-only Sheet for a new café, shares it with the owner, and records it', () => {
-  props.EXPORT_HOUR_UTC = String((new Date().getUTCHours() + 1) % 24);
-  ctx.hourly();
-  const sheets = Object.values(files);
-  expect(sheets).toHaveLength(1); // the café added by hand has no owner, so no Sheet
-  const ss = sheets[0];
-  expect(ss.name).toBe('Stamp cards – New Cafe');
-  expect(ss.viewers).toEqual(['owner@example.com']);
-  expect(ss.tz).toBe('Asia/Kolkata');
-  expect(worker.sheetSet).toEqual([{ cafe: 'new-cafe', sheetId: ss.id }]);
-
-  const summary = Object.fromEntries(ss.getSheetByName('Summary').cells.slice(0, 6));
-  expect(summary).toMatchObject({
-    'Café': 'New Cafe', 'Stamps for a reward': 3, 'Customers (cards in Wallet)': 2,
-    'Cards collecting now': 2, 'Stamps given (all time)': 4, 'Rewards given (all time)': 1,
-  });
-  const cards = ss.getSheetByName('Cards').cells;
-  expect(cards[0]).toEqual(['Card code', 'Customer', 'Stamps', 'Reward given', 'Last stamp']);
-  expect(cards[1]).toEqual(['ABCD-EFGH', 'P1', 3, 'Yes', new Date(1000)]);
-  expect(cards).toHaveLength(4);
-
-  ctx.hourly(); // not twice
-  expect(Object.keys(files)).toHaveLength(1);
-});
-
-it('refreshes existing Sheets only at the daily export hour', () => {
-  props.EXPORT_HOUR_UTC = String((new Date().getUTCHours() + 1) % 24);
-  ctx.hourly();
-  const ss = Object.values(files)[0];
-  worker.cards['new-cafe'].push({ code: 'ZZZZ-0000', pass: 'P3', count: 2, redeemed: false, lastStampAt: 4000 });
-  ctx.hourly();
-  expect(ss.getSheetByName('Cards').cells).toHaveLength(4);
-  props.EXPORT_HOUR_UTC = String(new Date().getUTCHours());
-  ctx.hourly();
-  expect(ss.getSheetByName('Cards').cells).toHaveLength(5);
-});
-
-it('setupExporter makes exactly one hourly trigger', () => {
-  ctx.setupExporter();
-  ctx.setupExporter();
-  expect(triggers.map((t) => [t.getHandlerFunction(), t.h])).toEqual([['hourly', 1]]);
+  for (const f of ['store.js', 'migrate.js']) vm.runInContext(readFileSync(new URL(`../apps-script/${f}`, import.meta.url), 'utf8'), ctx, { filename: f });
 });
 
 it('explains missing settings', () => {
   delete props.WORKER_URL;
-  expect(() => ctx.hourly()).toThrow(/WORKER_URL and SERVICE_SECRET/);
+  expect(() => ctx.migrateToWorker()).toThrow(/WORKER_URL and SERVICE_SECRET/);
 });
 
 it('migrateToWorker copies cafés with their secret hashes and every card', () => {
@@ -154,6 +101,7 @@ it('migrateToWorker copies cafés with their secret hashes and every card', () =
     getRange: (r, c, nr, nc) => ({ getValues: () => rows.slice(r - 1, r - 1 + nr).map((x) => x.slice(c - 1, c - 1 + nc)) }),
   }) };
   ctx.migrateToWorker();
+  expect(new Set(worker.auth)).toEqual(new Set(['Bearer svc']));
   expect(worker.imported.cafes).toEqual([expect.objectContaining({ id: 'friend-cafe', secretHash: 'abc123', ownerEmail: 'friend@gmail.com', target: 9 })]);
   expect(worker.imported.cards).toEqual([
     { cardId: 'CARD1', cafeId: 'friend-cafe', passId: 'PASS1', count: 9, redeemed: true, lastStampAt: Date.parse('2026-11-28T10:00:00.000Z') },

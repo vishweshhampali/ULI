@@ -1,6 +1,6 @@
 -- Stamp card database (Cloudflare D1, SQLite).
 -- Customers: only random IDs, a count and the last stamp time. No names, emails, devices, IPs or visit log.
--- Cafés: the owner's Google email is kept so their Sheet can be shared with them and they can sign in.
+-- Cafés: the owner's Google email is kept so they can sign in and manage their café.
 
 CREATE TABLE cafes (
   id           TEXT PRIMARY KEY,
@@ -8,7 +8,6 @@ CREATE TABLE cafes (
   target       INTEGER NOT NULL,
   secret_hash  TEXT NOT NULL,          -- SHA-256 of the staff secret; the secret itself is never stored
   owner_email  TEXT,                   -- NULL for cafés added by hand
-  sheet_id     TEXT,                   -- the café's Google Sheet copy, set by the Apps Script exporter
   created_at   INTEGER NOT NULL
 );
 CREATE INDEX cafes_owner ON cafes(owner_email);
@@ -38,13 +37,12 @@ CREATE TABLE counters (
   expires_at INTEGER NOT NULL
 );
 
--- Alerts for the operator, emailed by the Apps Script exporter.
+-- Alerts for the operator, shown on start.html to ADMIN_EMAILS. Kept 30 days.
 CREATE TABLE alerts (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   kind       TEXT NOT NULL,
   subject    TEXT NOT NULL,
   body       TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  sent_at    INTEGER
+  created_at INTEGER NOT NULL
 );
 CREATE INDEX alerts_kind ON alerts(kind, created_at);

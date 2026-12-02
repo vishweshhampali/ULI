@@ -10,7 +10,8 @@
  *   newSecret()      32-char Crockford base32 (160 random bits)
  *   sha256Hex(s)     async
  *   verifyIdToken(token, nonce) async -> verified email (lowercase) | null   (Google sign-in)
- *   config           {minStampIntervalMs, joinsPerMinute, alertJoinsPerHour, signupsPerHour, maxCafesPerOwner}
+ *   config           {minStampIntervalMs, joinsPerMinute, alertJoinsPerHour, signupsPerHour, maxCafesPerOwner,
+ *                     adminEmails: [] (these accounts also see the service's alerts on start.html)}
  * }
  */
 
@@ -28,7 +29,9 @@ export const DEFAULT_CONFIG = {
   alertJoinsPerHour: 100,
   signupsPerHour: 30,
   maxCafesPerOwner: 5,
+  adminEmails: [],
 };
+const ALERTS_SHOWN_MS = 7 * 24 * 3600 * 1000;
 
 // ---------- ids and codes ----------
 
@@ -112,6 +115,8 @@ export async function handleRequest(body, deps) {
     case 'mycafes': return myCafes(body, d);
     case 'updatecafe': return updateCafe(body, d);
     case 'newstafflink': return newStaffLink(body, d);
+    case 'cafecards': return cafeCards(body, d);
+    case 'removecard': return removeCard(body, d);
     default: return { ok: false, error: 'unknown_action' };
   }
 }
@@ -245,10 +250,7 @@ async function owner(body, deps) {
   return deps.verifyIdToken(String(body.idToken || ''), String(body.nonce || ''));
 }
 
-const ownerView = (c) => ({
-  id: c.id, name: c.name, target: c.target,
-  sheetUrl: c.sheetId ? `https://docs.google.com/spreadsheets/d/${c.sheetId}` : null,
-});
+const ownerView = (c) => ({ id: c.id, name: c.name, target: c.target });
 
 function cleanName(name) {
   const s = String(name || '').replace(/\s+/g, ' ').trim();
@@ -296,7 +298,47 @@ async function ownedCafe(body, deps) {
 async function myCafes(body, deps) {
   const email = await owner(body, deps);
   if (!email) return { ok: false, error: 'signin' };
-  return { ok: true, email, cafes: (await deps.store.cafesByOwner(email)).map(ownerView) };
+  const res = { ok: true, email, cafes: (await deps.store.cafesByOwner(email)).map(ownerView) };
+  if (deps.config.adminEmails.includes(email)) res.alerts = await deps.store.recentAlerts(deps.now() - ALERTS_SHOWN_MS);
+  return res;
+}
+
+/**
+ * The café's cards for its owner: totals, and one row per card for the download.
+ * Short codes only (never the full card ID a QR code carries); "customer" is the first
+ * 6 characters of the pass ID, so a card and its finished cards group together.
+ */
+async function cafeCards(body, deps) {
+  const { cafe, error } = await ownedCafe(body, deps);
+  if (error) return { ok: false, error };
+  const cards = await deps.store.cardsOfCafe(cafe.id);
+  const customers = new Set(cards.map((c) => c.passId));
+  return {
+    ok: true,
+    cafe: ownerView(cafe),
+    summary: {
+      customers: customers.size,
+      collecting: cards.filter((c) => !c.redeemed).length,
+      stamps: cards.reduce((n, c) => n + c.count, 0),
+      rewards: cards.filter((c) => c.redeemed).length,
+    },
+    cards: cards.map((c) => ({
+      code: formatShortCode(c.cardId), customer: c.passId.slice(0, 6), count: c.count, redeemed: c.redeemed, lastStampAt: c.lastStampAt,
+    })),
+  };
+}
+
+/** A customer asked to be removed (privacy.html): delete their current card and its finished ones. */
+async function removeCard(body, deps) {
+  const { cafe, error } = await ownedCafe(body, deps);
+  if (error) return { ok: false, error };
+  const parsed = parseCardInput(body.code);
+  if (!parsed) return { ok: false, error: 'bad_code' };
+  const found = await findCard(parsed, cafe, deps.store);
+  if (found.error) return { ok: false, error: found.error };
+  const card = found.card;
+  if (!card || card.cafeId !== cafe.id || card.redeemed) return { ok: false, error: 'not_found' };
+  return { ok: true, removed: await deps.store.removePass(card.passId) };
 }
 
 async function updateCafe(body, deps) {

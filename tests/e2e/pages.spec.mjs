@@ -213,9 +213,10 @@ test.describe('café owner page', () => {
     const requests = await mockApi(page, (b) => {
       if (b.action === 'mycafes') return { ok: true, email: 'owner@example.com', cafes };
       if (b.action === 'signup') {
-        cafes = [{ id: 'corner-cafe-ab12c', name: b.name, target: b.target, sheetUrl: null }];
+        cafes = [{ id: 'corner-cafe-ab12c', name: b.name, target: b.target }];
         return { ok: true, cafe: cafes[0], staffToken: 'TOKEN123' };
       }
+      if (b.action === 'cafecards') return { ok: true, summary: { customers: 0, collecting: 0, stamps: 0, rewards: 0 }, cards: [] };
       return { ok: false, error: 'unknown_action' };
     });
     await page.goto('/start.html#id_token=IDTOKEN&state=st');
@@ -230,11 +231,56 @@ test.describe('café owner page', () => {
     await expect(page.locator('#staffQr svg')).toBeVisible();
     expect(requests.find((r) => r.action === 'signup')).toMatchObject({ name: 'Corner Café', target: 8, idToken: 'IDTOKEN' });
     await expect(page.getByRole('link', { name: 'Counter QR poster' })).toHaveAttribute('href', 'http://localhost:4173/counter.html?c=corner-cafe-ab12c');
-    await expect(page.getByText('Your Google Sheet is being made')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Download cards (spreadsheet)' })).toBeEnabled();
 
     await page.getByRole('button', { name: "I've opened it on the shop phone" }).click();
     await expect(page.locator('#staffBox')).toBeHidden();
     await expect(page.locator('#staffLink')).toHaveText('');
+  });
+
+  test('shows totals, downloads the cards as a spreadsheet file, removes a card', async ({ page }) => {
+    await signedIn(page);
+    const cards = [
+      { code: 'ABCD-EFGH', customer: 'P1P1P1', count: 9, redeemed: true, lastStampAt: Date.parse('2026-11-30T10:05:00') },
+      { code: 'JKMN-PQRS', customer: 'P1P1P1', count: 2, redeemed: false, lastStampAt: Date.parse('2026-12-01T08:00:00') },
+    ];
+    const requests = await mockApi(page, (b) => ({
+      mycafes: { ok: true, email: 'owner@example.com', cafes: [{ id: 'corner-cafe-ab12c', name: 'Corner Café', target: 9 }] },
+      cafecards: { ok: true, summary: { customers: 1, collecting: 1, stamps: 11, rewards: 1 }, cards },
+      removecard: { ok: true, removed: 2 },
+    })[b.action]);
+    await page.goto('/start.html#id_token=IDTOKEN&state=st');
+    await expect(page.locator('.tstamps')).toHaveText('11');
+    await expect(page.locator('.trewards')).toHaveText('1');
+    await expect(page.locator('#alerts')).toBeEmpty(); // not an admin
+
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Download cards (spreadsheet)' }).click(),
+    ]);
+    expect(download.suggestedFilename()).toMatch(/^corner-cafe-ab12c-cards-\d{4}-\d{2}-\d{2}\.csv$/);
+    const text = (await (await import('node:fs/promises')).readFile(await download.path(), 'utf8'));
+    expect(text.split('\r\n').slice(0, 3)).toEqual([
+      '\ufeffCard code,Customer,Stamps,Reward given,Last stamp',
+      'ABCD-EFGH,P1P1P1,9,Yes,2026-11-30 10:05',
+      'JKMN-PQRS,P1P1P1,2,,2026-12-01 08:00',
+    ]);
+
+    page.once('dialog', (d) => d.accept());
+    await page.getByText("Remove a customer's card").click();
+    await page.getByPlaceholder('ABCD-EFGH').fill('jkmn-pqrs');
+    await page.getByRole('button', { name: 'Remove card' }).click();
+    await expect(page.locator('#msg')).toHaveText('Card removed.');
+    expect(requests.find((r) => r.action === 'removecard')).toMatchObject({ cafe: 'corner-cafe-ab12c', code: 'jkmn-pqrs', idToken: 'IDTOKEN' });
+  });
+
+  test('admin accounts see service alerts', async ({ page }) => {
+    await signedIn(page);
+    await mockApi(page, () => ({ ok: true, email: 'admin@example.com', cafes: [],
+      alerts: [{ kind: 'wallet', subject: 'Google Wallet calls are failing', body: 'updateCount 429', createdAt: Date.now() }] }));
+    await page.goto('/start.html#id_token=IDTOKEN&state=st');
+    await expect(page.getByText('Service alerts (last 7 days): 1')).toBeVisible();
+    await expect(page.getByText('Google Wallet calls are failing')).toBeVisible();
   });
 
   test('an expired sign-in goes back to the sign-in button', async ({ page }) => {

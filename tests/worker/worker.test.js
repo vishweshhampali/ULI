@@ -75,7 +75,7 @@ describe('café sign-up and management', () => {
   it('creates a café with a staff token that works, and sets up its pass class', async () => {
     const r = await s.signup('Corner Café', 3);
     expect(r.ok).toBe(true);
-    expect(r.cafe).toMatchObject({ name: 'Corner Café', target: 3, sheetUrl: null });
+    expect(r.cafe).toEqual({ id: expect.any(String), name: 'Corner Café', target: 3 });
     expect(r.cafe.id).toMatch(/^corner-cafe-[0-9a-z]{5}$/);
     expect(r.staffToken).toMatch(/^[0-9A-Z]{32}$/);
     const [row] = rows(s, 'SELECT * FROM cafes');
@@ -262,6 +262,56 @@ describe('redeem', () => {
   });
 });
 
+describe('café owner: cards, download data, removal, alerts', () => {
+  let s, cafe;
+  const owner = (body, email = OWNER) => s.call({ idToken: idToken(email), nonce: NONCE, ...body });
+  beforeEach(async () => { s = setup(); cafe = await s.signup('Corner Cafe', 2); });
+
+  it('gives the owner totals and one row per card, short codes only', async () => {
+    const a = (await s.join(cafe.cafe.id)).cardId;
+    const b = (await s.join(cafe.cafe.id)).cardId;
+    await cafe.staff(a); s.tick(61_000); await cafe.staff(a); s.tick(61_000);
+    await s.call({ action: 'redeem', cafe: cafe.cafe.id, token: cafe.staffToken, card: a });
+    await cafe.staff(b);
+    const r = await owner({ action: 'cafecards', cafe: cafe.cafe.id });
+    expect(r.summary).toEqual({ customers: 2, collecting: 2, stamps: 3, rewards: 1 });
+    expect(r.cards).toHaveLength(3);
+    expect(r.cards.find((c) => c.code === formatShortCode(a))).toMatchObject({ count: 2, redeemed: true });
+    expect(JSON.stringify(r)).not.toContain(a);
+    expect(JSON.stringify(r)).not.toContain(b);
+    const passA = rows(s, `SELECT pass_id FROM cards WHERE card_id = '${a}'`)[0].pass_id;
+    expect(r.cards.filter((c) => c.customer === passA.slice(0, 6))).toHaveLength(2); // card and its fresh card
+  });
+
+  it('only the owner can see or remove cards', async () => {
+    await s.join(cafe.cafe.id);
+    expect(await owner({ action: 'cafecards', cafe: cafe.cafe.id }, OTHER)).toEqual({ ok: false, error: 'not_yours' });
+    expect(await owner({ action: 'removecard', cafe: cafe.cafe.id, code: 'ABCD-EFGH' }, OTHER)).toEqual({ ok: false, error: 'not_yours' });
+    expect(await s.call({ action: 'cafecards', cafe: cafe.cafe.id, idToken: 'bad', nonce: NONCE })).toEqual({ ok: false, error: 'signin' });
+  });
+
+  it("removes a customer's card and its finished cards when they ask", async () => {
+    const keep = (await s.join(cafe.cafe.id)).cardId;
+    const gone = (await s.join(cafe.cafe.id)).cardId;
+    for (let i = 0; i < 2; i++) { await cafe.staff(gone); s.tick(61_000); }
+    const fresh = await s.call({ action: 'redeem', cafe: cafe.cafe.id, token: cafe.staffToken, card: gone });
+    expect(await owner({ action: 'removecard', cafe: cafe.cafe.id, code: fresh.card.shortCode.toLowerCase() })).toEqual({ ok: true, removed: 2 });
+    expect(rows(s, 'SELECT card_id FROM cards')).toEqual([{ card_id: keep }]);
+    expect(await owner({ action: 'removecard', cafe: cafe.cafe.id, code: fresh.card.shortCode })).toEqual({ ok: false, error: 'not_found' });
+    expect(await owner({ action: 'removecard', cafe: cafe.cafe.id, code: 'nonsense!' })).toEqual({ ok: false, error: 'bad_code' });
+  });
+
+  it('shows recent alerts to admin accounts only', async () => {
+    s.deps.config.adminEmails = ['admin@example.com'];
+    await s.deps.store.addAlert('wallet', 'Google Wallet calls are failing', 'details', s.clock.t, 1000);
+    expect((await owner({ action: 'mycafes' })).alerts).toBeUndefined();
+    const admin = await owner({ action: 'mycafes' }, 'admin@example.com');
+    expect(admin.alerts).toEqual([{ kind: 'wallet', subject: 'Google Wallet calls are failing', body: 'details', createdAt: s.clock.t }]);
+    s.tick(8 * 24 * 3600 * 1000);
+    expect((await owner({ action: 'mycafes' }, 'admin@example.com')).alerts).toEqual([]);
+  });
+});
+
 describe('HTTP and internal endpoints', () => {
   let s;
   beforeEach(() => { s = setup(); });
@@ -276,45 +326,10 @@ describe('HTTP and internal endpoints', () => {
     expect((await s.http('/', { method: 'POST', body: '{nope' })).status).toBe(400);
   });
 
-  it('internal endpoints need the service secret', async () => {
-    expect((await s.http('/internal/cafes')).status).toBe(401);
-    expect((await s.http('/internal/cafes', { headers: { Authorization: 'Bearer wrong' } })).status).toBe(401);
-  });
-
-  it('lists cafés without secrets, and cards by short code only', async () => {
-    const cafe = await s.signup();
-    const { cardId } = await s.join(cafe.cafe.id);
-    const cafes = await (await s.http('/internal/cafes', { headers: auth })).json();
-    expect(cafes.cafes[0]).toMatchObject({ id: cafe.cafe.id, ownerEmail: OWNER });
-    expect(JSON.stringify(cafes)).not.toMatch(/secret/i);
-    const cards = await (await s.http(`/internal/cards?cafe=${cafe.cafe.id}`, { headers: auth })).json();
-    expect(cards.cards).toEqual([{ code: formatShortCode(cardId), pass: expect.any(String), count: 0, redeemed: false, lastStampAt: s.clock.t }]);
-    expect(JSON.stringify(cards)).not.toContain(cardId);
-  });
-
-  it('records the Sheet, hands out and acknowledges alerts', async () => {
-    const cafe = await s.signup();
-    const sheetId = '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789';
-    await s.http('/internal/sheet', { method: 'POST', headers: auth, body: JSON.stringify({ cafe: cafe.cafe.id, sheetId }) });
-    const mine = await s.call({ action: 'mycafes', idToken: idToken(OWNER), nonce: NONCE });
-    expect(mine.cafes[0].sheetUrl).toBe(`https://docs.google.com/spreadsheets/d/${sheetId}`);
-
-    await s.deps.store.addAlert('test', 'Subject', 'Body', s.clock.t, 1000);
-    const { alerts } = await (await s.http('/internal/alerts', { headers: auth })).json();
-    expect(alerts).toHaveLength(1);
-    await s.http('/internal/alerts/ack', { method: 'POST', headers: auth, body: JSON.stringify({ ids: [alerts[0].id] }) });
-    expect((await (await s.http('/internal/alerts', { headers: auth })).json()).alerts).toHaveLength(0);
-  });
-
-  it("removes a customer's card and its history on request", async () => {
-    const cafe = await s.signup();
-    const keep = (await s.join(cafe.cafe.id)).cardId;
-    const gone = (await s.join(cafe.cafe.id)).cardId;
-    const remove = (code) => s.http('/internal/remove', { method: 'POST', headers: auth, body: JSON.stringify({ cafe: cafe.cafe.id, code }) });
-    expect(await (await remove(formatShortCode(gone).toLowerCase())).json()).toEqual({ ok: true, removed: 1 });
-    expect(rows(s, 'SELECT card_id FROM cards')).toEqual([{ card_id: keep }]);
-    expect((await remove(formatShortCode(gone))).status).toBe(404);
-    expect((await remove('nonsense!')).status).toBe(400);
+  it('internal endpoints need the service secret, and only import exists', async () => {
+    expect((await s.http('/internal/import', { method: 'POST', body: '{}' })).status).toBe(401);
+    expect((await s.http('/internal/import', { method: 'POST', headers: { Authorization: 'Bearer wrong' }, body: '{}' })).status).toBe(401);
+    expect((await s.http('/internal/cafes', { headers: auth })).status).toBe(404);
   });
 
   it('imports cafés and cards from the old Sheet once, keeping staff links and passes', async () => {

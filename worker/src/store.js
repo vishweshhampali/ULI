@@ -18,7 +18,6 @@ const toCafe = (r) => r && ({
   target: r.target,
   secretHash: r.secret_hash,
   ownerEmail: r.owner_email,
-  sheetId: r.sheet_id,
   createdAt: r.created_at,
 });
 
@@ -33,11 +32,11 @@ export function D1Store(db) {
     allCafes: async () => (await all('SELECT * FROM cafes ORDER BY created_at')).map(toCafe),
     cafesByOwner: async (email) => (await all('SELECT * FROM cafes WHERE owner_email = ? ORDER BY created_at', email)).map(toCafe),
     insertCafe: (c) => run(
-      'INSERT INTO cafes (id, name, target, secret_hash, owner_email, sheet_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      c.id, c.name, c.target, c.secretHash, c.ownerEmail ?? null, c.sheetId ?? null, c.createdAt),
+      'INSERT INTO cafes (id, name, target, secret_hash, owner_email, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      c.id, c.name, c.target, c.secretHash, c.ownerEmail ?? null, c.createdAt),
     updateCafe: (id, f) => run(
-      'UPDATE cafes SET name = COALESCE(?, name), target = COALESCE(?, target), secret_hash = COALESCE(?, secret_hash), sheet_id = COALESCE(?, sheet_id) WHERE id = ?',
-      f.name ?? null, f.target ?? null, f.secretHash ?? null, f.sheetId ?? null, id),
+      'UPDATE cafes SET name = COALESCE(?, name), target = COALESCE(?, target), secret_hash = COALESCE(?, secret_hash) WHERE id = ?',
+      f.name ?? null, f.target ?? null, f.secretHash ?? null, id),
 
     // ---------- cards ----------
     getCard: async (cardId) => toCard(await one('SELECT * FROM cards WHERE card_id = ?', cardId)),
@@ -89,24 +88,21 @@ export function D1Store(db) {
       await run('INSERT INTO alerts (kind, subject, body, created_at) VALUES (?, ?, ?, ?)', kind, subject, body, now);
       return true;
     },
-    pendingAlerts: () => all('SELECT id, kind, subject, body, created_at FROM alerts WHERE sent_at IS NULL ORDER BY id'),
-    markAlertsSent: async (ids, now) => {
-      for (const id of ids) await run('UPDATE alerts SET sent_at = ? WHERE id = ?', now, id);
-    },
+    recentAlerts: (since) => all('SELECT kind, subject, body, created_at AS createdAt FROM alerts WHERE created_at > ? ORDER BY id DESC LIMIT 50', since),
 
     // ---------- housekeeping (hourly) ----------
     cleanup: async (now) => {
       await run('DELETE FROM requests WHERE created_at < ?', now - 10 * 60 * 1000);
       await run('DELETE FROM counters WHERE expires_at < ?', now);
-      await run('DELETE FROM alerts WHERE sent_at IS NOT NULL AND sent_at < ?', now - 30 * 24 * 3600 * 1000);
+      await run('DELETE FROM alerts WHERE created_at < ?', now - 30 * 24 * 3600 * 1000);
     },
 
     // ---------- one-time import from the Apps Script Sheet ----------
     importAll: async (cafes, cards) => {
       let added = 0;
       for (const c of cafes) {
-        added += (await run(`INSERT INTO cafes (id, name, target, secret_hash, owner_email, sheet_id, created_at)
-          VALUES (?, ?, ?, ?, ?, NULL, ?) ON CONFLICT(id) DO NOTHING`,
+        added += (await run(`INSERT INTO cafes (id, name, target, secret_hash, owner_email, created_at)
+          VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
         c.id, c.name, c.target, c.secretHash, c.ownerEmail ?? null, c.createdAt)).meta.changes;
       }
       for (const k of cards) {

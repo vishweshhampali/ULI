@@ -113,15 +113,17 @@ Cloudflare Workers + D1 for the live backend.
   state and nonce. No Google script on our pages, no Drive or Gmail access, so Google's consent review
   stays light. The Worker checks the token's signature against Google's published keys, the audience,
   expiry, nonce and that the email is verified.
-- **Sheets are owned by the service and shared read-only** with the café owner, refreshed once a day
-  (human's choice). The Sheet is a copy, not the database. It shows short codes, a short customer
-  reference (first 6 characters of the pass ID), counts, rewards and last stamp dates: never full card
-  IDs, which are what a QR code carries.
-- **Apps Script becomes the exporter**, running hourly as the owner's account: emails alerts, creates
-  and shares new cafés' Sheets, refreshes all Sheets at `EXPORT_HOUR_UTC`. Google no longer lets
-  service accounts own files in a normal Drive, so a script running as the owner is the simplest way.
-- **Alerts are queued in D1** by the Worker (at most one per kind per 6 hours) and emailed by the
-  exporter, so the Worker needs no email service.
+- **No Google Sheet per café: a download button instead (human's choice, replacing a daily shared
+  Sheet).** Creating and sharing Sheets needs a real Google account (service accounts can no longer
+  own Drive files), which meant keeping Apps Script running. Instead `start.html` shows each café its
+  totals and downloads its cards as a CSV file (UTF-8 with BOM, opens in Excel and Google Sheets).
+  Rows carry short codes, a short customer reference (first 6 characters of the pass ID, so a card and
+  its finished cards group together), counts, rewards and last stamp dates: never full card IDs.
+- **Café owners remove cards on request** from `start.html` (the privacy page says so).
+- **Alerts are stored in D1** (at most one per kind per 6 hours, kept 30 days) and shown on
+  `start.html` to the accounts in `ADMIN_EMAILS`. There is no alert email: a Worker cannot send email
+  without an extra service or a domain on Cloudflare. That is the trade-off for dropping Apps Script.
+- **Apps Script is used once**, for `migrateToWorker`, then retired.
 - **Races without locks:** a stamp is one guarded `UPDATE … WHERE count = <count read>`, retried if it
   lost a race; a redeem is one D1 batch (a transaction) that inserts the fresh card only if the old one
   is still unredeemed and full, then marks it redeemed. Safe-retry request IDs live in a D1 table for

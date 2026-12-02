@@ -14,6 +14,10 @@
   .card a { color: var(--brand); font-weight: 600; }
   .links a { display: block; margin: .35rem 0; }
   #staffQr svg { width: 70%; height: auto; display: block; margin: .5rem auto; }
+  .totals { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; margin: .6rem 0; }
+  .totals div { background: #f3ede9; border-radius: .5rem; padding: .5rem; text-align: center; }
+  .totals b { display: block; font-size: 1.4rem; }
+  .alert { border-left: 4px solid var(--bad); }
   .linkbox { word-break: break-all; font: .8rem ui-monospace, monospace; background: #f3ede9; padding: .6rem; border-radius: .4rem; }
 </style>
 </head>
@@ -28,12 +32,13 @@
     <li>Print the counter QR code and open the staff link on the shop phone.</li>
   </ol>
   <a id="signinLink"><button class="big">Sign in with Google</button></a>
-  <p class="muted">We only learn your email address, so we can share your café's Google Sheet with you.</p>
+  <p class="muted">We only learn your email address, so you can sign in again to manage your café.</p>
 </section>
 
 <section id="home" class="hidden">
   <p class="muted">Signed in as <strong id="email"></strong>. <a href="#" id="signout">Sign out</a></p>
   <div id="msg" class="msg hidden"></div>
+  <div id="alerts"></div>
 
   <div id="staffBox" class="card hidden">
     <h2>Staff link for <span id="staffCafe"></span></h2>
@@ -61,10 +66,15 @@
   <div class="card">
     <h2 class="cname"></h2>
     <p class="muted ctarget"></p>
+    <div class="totals">
+      <div><b class="tcustomers">–</b>customers</div>
+      <div><b class="tcollecting">–</b>cards collecting</div>
+      <div><b class="tstamps">–</b>stamps given</div>
+      <div><b class="trewards">–</b>rewards given</div>
+    </div>
+    <button class="download" type="button" disabled>Download cards (spreadsheet)</button>
     <div class="links">
       <a class="counter" target="_blank">Counter QR poster (print this)</a>
-      <a class="sheet" target="_blank">Your Google Sheet</a>
-      <span class="muted nosheet">Your Google Sheet is being made. It appears in Google Drive (Shared with me) within an hour.</span>
     </div>
     <button class="secondary newlink" type="button">New staff link (stops the old one)</button>
     <details>
@@ -73,6 +83,14 @@
         <label>Café name <input class="ename" maxlength="60" required></label>
         <label>Stamps for a reward <input class="etarget" type="number" min="1" max="20" required></label>
         <button type="submit">Save</button>
+      </form>
+    </details>
+    <details>
+      <summary class="muted">Remove a customer's card</summary>
+      <p class="muted">If a customer asks to be removed, type the code under their QR code. Their card stops working.</p>
+      <form class="remove">
+        <input class="rcode" placeholder="ABCD-EFGH" maxlength="12" required style="text-transform: uppercase">
+        <button type="submit" class="secondary">Remove card</button>
       </form>
     </details>
   </div>
@@ -94,6 +112,9 @@ const ERRORS = {
   not_yours: 'That café belongs to another account.',
   wallet_error: 'Google Wallet did not answer. Please try again in a minute.',
   network: 'No connection. Please try again.',
+  not_found: 'No card with that code is collecting stamps at this café.',
+  bad_code: "That doesn't look like a card code (8 characters, like ABCD-EFGH).",
+  ambiguous: 'That code matches more than one card. Ask the customer for the full code from a QR scan.',
 };
 
 const rand = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -164,9 +185,15 @@ function render(cafes) {
     el.querySelector('.cname').textContent = c.name;
     el.querySelector('.ctarget').textContent = `${c.target} stamps for a reward`;
     el.querySelector('.counter').href = `${here}counter.html?c=${encodeURIComponent(c.id)}`;
-    el.querySelector('.sheet').classList.toggle('hidden', !c.sheetUrl);
-    el.querySelector('.nosheet').classList.toggle('hidden', !!c.sheetUrl);
-    if (c.sheetUrl) el.querySelector('.sheet').href = c.sheetUrl;
+    loadCards(c, el);
+    el.querySelector('.remove').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const code = el.querySelector('.rcode').value.trim();
+      if (!confirm(`Remove card ${code.toUpperCase()}? This can't be undone.`)) return;
+      const res = await api({ action: 'removecard', cafe: c.id, code });
+      if (res.ok) { say('Card removed.', true); el.querySelector('.rcode').value = ''; loadCards(c, el); }
+      else say(ERRORS[res.error] || 'Something went wrong.');
+    });
     el.querySelector('.newlink').addEventListener('click', async (e) => {
       if (!confirm(`Make a new staff link for ${c.name}? The old link stops working on every phone.`)) return;
       e.target.disabled = true;
@@ -188,12 +215,67 @@ function render(cafes) {
   $('newTitle').textContent = cafes.length ? 'Add another café' : 'Add your café';
 }
 
+// ---------- totals and download ----------
+const pad = (n) => String(n).padStart(2, '0');
+const when = (ms) => {
+  if (!ms) return '';
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+/** CSV that Excel and Google Sheets both open (UTF-8 with BOM). Values are codes, numbers and dates only. */
+function toCsv(cards) {
+  const rows = [['Card code', 'Customer', 'Stamps', 'Reward given', 'Last stamp']]
+    .concat(cards.map((k) => [k.code, k.customer, k.count, k.redeemed ? 'Yes' : '', when(k.lastStampAt)]));
+  return '\ufeff' + rows.map((r) => r.join(',')).join('\r\n') + '\r\n';
+}
+
+async function loadCards(c, el) {
+  const res = await api({ action: 'cafecards', cafe: c.id });
+  if (!res.ok) return;
+  const t = res.summary;
+  el.querySelector('.tcustomers').textContent = t.customers;
+  el.querySelector('.tcollecting').textContent = t.collecting;
+  el.querySelector('.tstamps').textContent = t.stamps;
+  el.querySelector('.trewards').textContent = t.rewards;
+  const btn = el.querySelector('.download');
+  btn.disabled = false;
+  btn.onclick = () => {
+    const a = document.createElement('a');
+    const d = new Date();
+    a.href = URL.createObjectURL(new Blob([toCsv(res.cards)], { type: 'text/csv;charset=utf-8' }));
+    a.download = `${c.id}-cards-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+}
+
+function renderAlerts(alerts) {
+  const box = $('alerts');
+  box.innerHTML = '';
+  if (!alerts) return;
+  const card = document.createElement('div');
+  card.className = 'card alert';
+  const h = document.createElement('h2');
+  h.textContent = alerts.length ? `Service alerts (last 7 days): ${alerts.length}` : 'Service alerts: none in the last 7 days';
+  card.append(h);
+  for (const a of alerts) {
+    const p = document.createElement('p');
+    const b = document.createElement('strong');
+    b.textContent = `${when(a.createdAt)} · ${a.subject}`;
+    p.append(b, document.createElement('br'), a.body);
+    card.append(p);
+  }
+  box.append(card);
+}
+
 async function load() {
   const res = await api({ action: 'mycafes' });
   if (!res.ok) { if (res.error !== 'signin') say(ERRORS[res.error] || 'Something went wrong.'); return; }
   $('email').textContent = res.email;
   $('signin').classList.add('hidden');
   $('home').classList.remove('hidden');
+  renderAlerts(res.alerts);
   render(res.cafes);
 }
 

@@ -1,13 +1,13 @@
 /**
  * Cloudflare Worker: the live backend.
  *   POST /            public API for the web pages (join, stamp, redeem, signup, …)
- *   /internal/*       for the Apps Script exporter only (Bearer SERVICE_SECRET)
+ *   /internal/import  one-time copy of cafés and cards from the old Apps Script Sheet (Bearer SERVICE_SECRET)
  *   cron (hourly)     housekeeping
  *
  * Bindings (wrangler.toml / secrets): DB, ISSUER_ID, SA_KEY_JSON*, SERVICE_SECRET*,
- * GOOGLE_CLIENT_ID, PAGES_BASE, ALLOWED_ORIGINS.   (* = secret, never in the repo)
+ * GOOGLE_CLIENT_ID, PAGES_BASE, ALLOWED_ORIGINS, ADMIN_EMAILS.   (* = secret, never in the repo)
  */
-import { handleRequest, base32Encode, formatShortCode, parseCardInput } from './core.js';
+import { handleRequest, base32Encode } from './core.js';
 import { D1Store } from './store.js';
 import { GoogleWalletProvider } from './wallet.js';
 import { sha256Hex, randomBytes, verifyGoogleIdToken } from './google.js';
@@ -29,7 +29,7 @@ export function makeDeps(env, overrides = {}) {
     newSecret: () => base32Encode(randomBytes(20)),
     sha256Hex,
     verifyIdToken: (token, nonce) => verifyGoogleIdToken(token, nonce, { clientId: env.GOOGLE_CLIENT_ID }),
-    config: {},
+    config: { adminEmails: (env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean) },
     ...overrides,
   };
 }
@@ -68,36 +68,7 @@ async function internal(req, env, url, deps) {
   const { store } = deps;
   const path = url.pathname.replace(/^\/internal/, '');
 
-  if (req.method === 'GET' && path === '/cafes') {
-    const cafes = (await store.allCafes()).map(({ secretHash, ...c }) => c);
-    return json({ ok: true, cafes }, h);
-  }
-  if (req.method === 'GET' && path === '/cards') {
-    const cards = (await store.cardsOfCafe(url.searchParams.get('cafe') || '')).map((c) => ({
-      code: formatShortCode(c.cardId), pass: c.passId.slice(0, 6), count: c.count, redeemed: c.redeemed, lastStampAt: c.lastStampAt,
-    }));
-    return json({ ok: true, cards }, h);
-  }
-  if (req.method === 'GET' && path === '/alerts') return json({ ok: true, alerts: await store.pendingAlerts() }, h);
-
   const body = req.method === 'POST' ? await readJson(req) : null;
-  if (req.method === 'POST' && path === '/alerts/ack' && Array.isArray(body?.ids)) {
-    await store.markAlertsSent(body.ids.map(Number), deps.now());
-    return json({ ok: true }, h);
-  }
-  if (req.method === 'POST' && path === '/sheet' && body?.cafe && /^[\w-]{20,100}$/.test(body.sheetId || '')) {
-    await store.updateCafe(String(body.cafe), { sheetId: body.sheetId });
-    return json({ ok: true }, h);
-  }
-  if (req.method === 'POST' && path === '/remove' && body?.cafe) {
-    // A customer asked to be removed (privacy.html): delete their card and its finished rows.
-    const parsed = parseCardInput(body.code);
-    if (!parsed) return json({ ok: false, error: 'bad_code' }, h, 400);
-    const found = parsed.cardId ? [await store.getCard(parsed.cardId)] : await store.findByShort(String(body.cafe), parsed.short);
-    const cards = found.filter((c) => c && c.cafeId === body.cafe && !c.redeemed);
-    if (cards.length !== 1) return json({ ok: false, error: cards.length ? 'ambiguous' : 'not_found' }, h, 404);
-    return json({ ok: true, removed: await store.removePass(cards[0].passId) }, h);
-  }
   if (req.method === 'POST' && path === '/import' && Array.isArray(body?.cafes) && Array.isArray(body?.cards)) {
     return json({ ok: true, added: await store.importAll(body.cafes, body.cards) }, h);
   }
