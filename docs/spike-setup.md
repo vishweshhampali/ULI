@@ -27,7 +27,7 @@ Allow about 30 to 60 minutes. Keep everything in **test (demo) mode**.
 2. Replace `Code.gs` with `spike/apps-script/Code.gs`.
 3. **Project Settings**: tick "Show appsscript.json", then replace it with `spike/apps-script/appsscript.json`.
 4. **Project Settings > Script Properties**, add:
-   - `   `: the number from step 2
+   - `ISSUER_ID`: the number from step 2
    - `SA_KEY_JSON`: open the key file in a text editor, copy **all** of it, paste as the value
    - `SPIKE_SECRET`: a long random string (for example from a password manager)
 5. In the editor choose `setupSpike` and press **Run**. Approve the permission prompt.
