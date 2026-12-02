@@ -244,6 +244,7 @@ test.describe('café owner page', () => {
     await signedIn(page);
     let cafes = [];
     const requests = await mockApi(page, (b) => {
+      if (b.action === 'login') return { ok: true, session: 'SESSION', email: 'owner@example.com' };
       if (b.action === 'mycafes') return { ok: true, email: 'owner@example.com', cafes };
       if (b.action === 'signup') {
         cafes = [{ id: 'corner-cafe-ab12c', name: b.name, target: b.target, reward: b.reward, color: b.color, logoUrl: null }];
@@ -255,7 +256,8 @@ test.describe('café owner page', () => {
     await page.goto('/start.html#id_token=IDTOKEN&state=st');
     await expect(page).toHaveURL(/\/start\.html$/);
     await expect(page.getByText('owner@example.com')).toBeVisible();
-    expect(requests[0]).toEqual({ action: 'mycafes', idToken: 'IDTOKEN', nonce: 'nn' });
+    expect(requests[0]).toEqual({ action: 'login', idToken: 'IDTOKEN', nonce: 'nn' });
+    expect(requests[1]).toEqual({ action: 'mycafes', session: 'SESSION' });
 
     // Step 1: no café yet, so the wizard opens. Missing reward is caught before sending anything.
     await expect(page.getByText('Step 1 of 4')).toBeVisible();
@@ -275,7 +277,7 @@ test.describe('café owner page', () => {
     await expect(preview).toContainText('Free coffee');
     await expect(preview).toContainText('3 / 8');
     await page.getByRole('button', { name: 'Create my stamp card' }).click();
-    expect(requests.find((r) => r.action === 'signup')).toMatchObject({ name: 'Corner Café', reward: 'Free coffee', target: 8, color: '#1d4e89', idToken: 'IDTOKEN' });
+    expect(requests.find((r) => r.action === 'signup')).toMatchObject({ name: 'Corner Café', reward: 'Free coffee', target: 8, color: '#1d4e89', session: 'SESSION' });
 
     // Step 3: staff link once, as a QR code.
     await expect(page.getByText('Step 3 of 4')).toBeVisible();
@@ -302,6 +304,7 @@ test.describe('café owner page', () => {
       { code: 'JKMN-PQRS', customer: 'P1P1P1', count: 2, redeemed: false, lastStampAt: Date.parse('2026-12-01T08:00:00') },
     ];
     const requests = await mockApi(page, (b) => ({
+      login: { ok: true, session: 'SESSION', email: 'owner@example.com' },
       mycafes: { ok: true, email: 'owner@example.com', cafes: [cafe] },
       cafecards: { ok: true, summary: { customers: 1, collecting: 1, stamps: 11, rewards: 1 }, cards },
       removecard: { ok: true, removed: 2 },
@@ -337,7 +340,7 @@ test.describe('café owner page', () => {
     await page.getByPlaceholder('ABCD-EFGH').fill('jkmn-pqrs');
     await page.getByRole('button', { name: 'Remove card' }).click();
     await expect(page.locator('#msg')).toHaveText('Card removed.');
-    expect(requests.find((r) => r.action === 'removecard')).toMatchObject({ cafe: 'corner-cafe-ab12c', code: 'jkmn-pqrs', idToken: 'IDTOKEN' });
+    expect(requests.find((r) => r.action === 'removecard')).toMatchObject({ cafe: 'corner-cafe-ab12c', code: 'jkmn-pqrs', session: 'SESSION' });
 
     await page.getByRole('tab', { name: 'Staff' }).click();
     await expect(page.getByRole('button', { name: 'Make a new staff link' })).toBeVisible();
@@ -345,11 +348,33 @@ test.describe('café owner page', () => {
 
   test('admin accounts see service alerts', async ({ page }) => {
     await signedIn(page);
-    await mockApi(page, () => ({ ok: true, email: 'admin@example.com', cafes: [],
+    await mockApi(page, () => ({ ok: true, session: 'SESSION', email: 'admin@example.com', cafes: [],
       alerts: [{ kind: 'wallet', subject: 'Google Wallet calls are failing', body: 'updateCount 429', createdAt: Date.now() }] }));
     await page.goto('/start.html#id_token=IDTOKEN&state=st');
     await expect(page.getByText('Service alerts (last 7 days): 1')).toBeVisible();
     await expect(page.getByText('Google Wallet calls are failing')).toBeVisible();
+  });
+
+  test('stays signed in after closing the page; Sign out ends it', async ({ page }) => {
+    await signedIn(page);
+    const requests = await mockApi(page, (b) => ({
+      login: { ok: true, session: 'SESSION', email: 'owner@example.com' },
+      mycafes: { ok: true, email: 'owner@example.com', cafes: [] },
+      logout: { ok: true },
+    })[b.action]);
+    await page.goto('/start.html#id_token=IDTOKEN&state=st');
+    await expect(page.getByText('owner@example.com')).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('comeagainSession'))).toBe('SESSION');
+    expect(await page.evaluate(() => JSON.stringify({ ...sessionStorage }))).not.toContain('IDTOKEN'); // Google token not kept
+
+    await page.goto('/start.html'); // a later visit: no Google round trip
+    await expect(page.getByText('owner@example.com')).toBeVisible();
+    expect(requests.filter((r) => r.action === 'login')).toHaveLength(1);
+
+    await page.getByRole('link', { name: 'Sign out' }).click();
+    await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
+    expect(requests.at(-1)).toEqual({ action: 'logout', session: 'SESSION' });
+    expect(await page.evaluate(() => localStorage.getItem('comeagainSession'))).toBeNull();
   });
 
   test('an expired sign-in goes back to the sign-in button', async ({ page }) => {

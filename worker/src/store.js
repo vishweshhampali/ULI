@@ -92,6 +92,13 @@ export function D1Store(db) {
     finishRequest: (key, answer) => run('UPDATE requests SET answer = ? WHERE key = ?', JSON.stringify(answer), key),
     dropRequest: (key) => run('DELETE FROM requests WHERE key = ? AND answer IS NULL', key),
 
+    // ---------- owner sessions ----------
+    createSession: (hash, email, now, expiresAt) => run(
+      'INSERT INTO sessions (token_hash, email, created_at, expires_at) VALUES (?, ?, ?, ?)', hash, email, now, expiresAt),
+    sessionEmail: async (hash, now) => (await one(
+      'SELECT email FROM sessions WHERE token_hash = ? AND expires_at > ?', hash, now))?.email ?? null,
+    deleteSession: (hash) => run('DELETE FROM sessions WHERE token_hash = ?', hash),
+
     // ---------- counters and alerts ----------
     bump: async (key, expiresAt) => (await one(
       `INSERT INTO counters (key, n, expires_at) VALUES (?, 1, ?)
@@ -110,6 +117,7 @@ export function D1Store(db) {
       await run('DELETE FROM requests WHERE created_at < ?', now - 10 * 60 * 1000);
       await run('DELETE FROM counters WHERE expires_at < ?', now);
       await run('DELETE FROM alerts WHERE created_at < ?', now - 30 * 24 * 3600 * 1000);
+      await run('DELETE FROM sessions WHERE expires_at < ?', now);
     },
 
     // ---------- one-time import from the Apps Script Sheet ----------

@@ -156,3 +156,13 @@ Cloudflare Workers + D1 for the live backend.
 - **Join page and poster** show the café's name, logo, colour and "Collect N stamps, get <reward>", from a
   public `cafeinfo` action that returns branding only.
 - The stamp-grid picture keeps its coffee colours for every café for now.
+
+## 2026-12-02: Comeagain name and theme; owners stay signed in
+
+- **Product name "Comeagain"**, bright red (`#e5172b`) and white for the product's own pages (landing, owner
+  dashboard, privacy). Customer-facing pages (join, poster, pass) still use each café's colour.
+- **Owners stay signed in for 30 days.** After Google sign-in the page swaps the one-hour Google ID token
+  for a random 240-bit session token (`login` action). Only its SHA-256 hash is stored, in the `sessions`
+  table (migration `0003_sessions.sql`), with the owner's email and expiry; expired rows are removed by
+  the hourly job. The token is kept in the owner's browser (`localStorage`) and sent instead of the ID
+  token; "Sign out" deletes it on both sides. The Google ID token itself is not kept.

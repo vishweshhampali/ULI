@@ -118,6 +118,8 @@ export async function handleRequest(body, deps) {
     case 'cafecards': return cafeCards(body, d);
     case 'removecard': return removeCard(body, d);
     case 'cafeinfo': return cafeInfo(body, d);
+    case 'login': return login(body, d);
+    case 'logout': return logout(body, d);
     default: return { ok: false, error: 'unknown_action' };
   }
 }
@@ -247,8 +249,33 @@ async function redeem(body, deps) {
 
 // ---------- café owners (Google sign-in) ----------
 
+const SESSION_MS = 30 * 24 * 3600 * 1000;
+const SESSION_RE = /^[0-9A-Z]{40,64}$/;
+
+/** The signed-in owner's email: from a session token, or (first sign-in) a Google ID token. */
 async function owner(body, deps) {
+  if (body.session) {
+    const token = String(body.session);
+    if (!SESSION_RE.test(token)) return null;
+    return deps.store.sessionEmail(await deps.sha256Hex(token), deps.now());
+  }
   return deps.verifyIdToken(String(body.idToken || ''), String(body.nonce || ''));
+}
+
+/** Google sign-in -> a 30-day session. Only a hash of the token is stored. */
+async function login(body, deps) {
+  const email = await deps.verifyIdToken(String(body.idToken || ''), String(body.nonce || ''));
+  if (!email) return { ok: false, error: 'signin' };
+  const token = deps.newSecret() + deps.newSecret().slice(0, 16); // 48 chars, 240 random bits
+  const now = deps.now();
+  await deps.store.createSession(await deps.sha256Hex(token), email, now, now + SESSION_MS);
+  return { ok: true, session: token, email };
+}
+
+async function logout(body, deps) {
+  const token = String(body.session || '');
+  if (SESSION_RE.test(token)) await deps.store.deleteSession(await deps.sha256Hex(token));
+  return { ok: true };
 }
 
 // ---------- branding ----------

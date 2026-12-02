@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Stamp cards for your café</title>
+<title>Comeagain: stamp cards for your café</title>
 <link rel="stylesheet" href="style.css">
 <style>
   #staffQr svg { width: 70%; height: auto; display: block; margin: .5rem auto; }
@@ -16,7 +16,7 @@
 </head>
 <body>
 <header class="topbar">
-  <a class="wordmark" href="index.html">Stamp<span>card</span></a>
+  <a class="wordmark" href="index.html">Come<span>again</span></a>
   <span class="hint"><span id="email"></span> <a href="#" id="signout" class="hidden">Sign out</a></span>
 </header>
 <div id="msg" class="msg hidden"></div>
@@ -24,8 +24,9 @@
 
 <!-- ============ sign in ============ -->
 <section id="signin" class="hidden">
-  <h1>Your café's stamp card, in Google Wallet</h1>
-  <p>Set up in about two minutes. No app for you or your customers, and your customers never sign up.</p>
+  <h1>Sign in to Comeagain</h1>
+  <p>New here? Set up your café's stamp card in about two minutes. Been here before? Sign in to get to your dashboard.</p>
+  <p class="hint">No app for you or your customers, and your customers never sign up. You stay signed in on this device for 30 days.</p>
   <a id="signinLink"><button class="big">Sign in with Google</button></a>
   <p class="hint">We only learn your email address, so you can sign in again to manage your café.
     <a href="privacy.html">Privacy</a></p>
@@ -199,16 +200,18 @@ const clearMsg = () => $('msg').classList.add('hidden');
 const views = ['signin', 'setup', 'dash'];
 const showView = (v) => { views.forEach((x) => $(x).classList.toggle('hidden', x !== v)); clearMsg(); window.scrollTo(0, 0); };
 
-// ---------- sign-in: plain Google OAuth redirect; the ID token comes back in the URL fragment ----------
+// ---------- sign-in ----------
+// Google sign-in (a plain OAuth redirect; the ID token comes back in the URL fragment) is
+// swapped once for a 30-day session token, kept in this browser until "Sign out".
+const SESSION_KEY = 'comeagainSession';
 const frag = new URLSearchParams(location.hash.slice(1));
-if (frag.get('id_token') && frag.get('state') && frag.get('state') === sessionStorage.getItem('oauthState')) {
-  sessionStorage.setItem('idToken', frag.get('id_token'));
-}
+const freshIdToken = frag.get('id_token') && frag.get('state') && frag.get('state') === sessionStorage.getItem('oauthState')
+  ? frag.get('id_token') : null;
 if (location.hash) history.replaceState(null, '', location.pathname);
-const session = () => ({ idToken: sessionStorage.getItem('idToken'), nonce: sessionStorage.getItem('oauthNonce') });
+const session = () => ({ session: localStorage.getItem(SESSION_KEY) });
 
 function showSignIn() {
-  sessionStorage.removeItem('idToken');
+  localStorage.removeItem(SESSION_KEY);
   $('alerts').innerHTML = '';
   const state = rand(), nonce = rand();
   sessionStorage.setItem('oauthState', state);
@@ -221,6 +224,13 @@ function showSignIn() {
   $('email').textContent = '';
   $('signout').classList.add('hidden');
   showView('signin');
+}
+
+async function signIn(idToken) {
+  const res = await call({ action: 'login', idToken, nonce: sessionStorage.getItem('oauthNonce') });
+  if (!res.ok) { showSignIn(); if (res.error !== 'signin') say(ERRORS[res.error] || 'Something went wrong.'); return false; }
+  localStorage.setItem(SESSION_KEY, res.session);
+  return true;
 }
 
 async function api(body) {
@@ -512,10 +522,17 @@ async function load(selectId) {
   showCafe(selectId || current?.id);
 }
 
-$('signout').addEventListener('click', (e) => { e.preventDefault(); showSignIn(); });
+$('signout').addEventListener('click', async (e) => {
+  e.preventDefault();
+  await call({ action: 'logout', ...session() });
+  showSignIn();
+});
 
-if (session().idToken) load();
-else showSignIn();
+(async () => {
+  if (freshIdToken && !(await signIn(freshIdToken))) return;
+  if (session().session) load();
+  else showSignIn();
+})();
 </script>
 </body>
 </html>

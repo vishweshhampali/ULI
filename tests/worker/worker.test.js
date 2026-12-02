@@ -128,6 +128,47 @@ describe('café sign-up and management', () => {
 // A real 1x1 PNG.
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
+describe('stay signed in (owner sessions)', () => {
+  let s;
+  beforeEach(() => { s = setup(); });
+  const login = () => s.call({ action: 'login', idToken: idToken(OWNER), nonce: NONCE });
+
+  it('Google sign-in gives a 30-day session that works instead of the ID token', async () => {
+    const r = await login();
+    expect(r).toEqual({ ok: true, session: expect.stringMatching(/^[0-9A-Z]{48}$/), email: OWNER });
+    const [row] = rows(s, 'SELECT * FROM sessions');
+    expect(row.token_hash).not.toContain(r.session); // only the hash is stored
+    expect(row.expires_at - row.created_at).toBe(30 * 24 * 3600 * 1000);
+    expect(await s.call({ action: 'signup', session: r.session, name: 'Corner Cafe', reward: 'Free coffee' })).toMatchObject({ ok: true });
+    expect((await s.call({ action: 'mycafes', session: r.session })).cafes).toHaveLength(1);
+  });
+
+  it('a bad Google token gets no session', async () => {
+    expect(await s.call({ action: 'login', idToken: 'bad', nonce: NONCE })).toEqual({ ok: false, error: 'signin' });
+    expect(rows(s, 'SELECT * FROM sessions')).toHaveLength(0);
+  });
+
+  it('sessions end after 30 days, on sign-out, and never work when made up', async () => {
+    const a = await login();
+    s.tick(30 * 24 * 3600 * 1000 + 1);
+    expect(await s.call({ action: 'mycafes', session: a.session })).toEqual({ ok: false, error: 'signin' });
+    await s.deps.store.cleanup(s.clock.t);
+    expect(rows(s, 'SELECT * FROM sessions')).toHaveLength(0);
+
+    const b = await login();
+    expect(await s.call({ action: 'logout', session: b.session })).toEqual({ ok: true });
+    expect(await s.call({ action: 'mycafes', session: b.session })).toEqual({ ok: false, error: 'signin' });
+    expect(await s.call({ action: 'mycafes', session: 'A'.repeat(48) })).toEqual({ ok: false, error: 'signin' });
+    expect(await s.call({ action: 'mycafes', session: "x' OR 1=1" })).toEqual({ ok: false, error: 'signin' });
+  });
+
+  it("one owner's session cannot touch another owner's café", async () => {
+    const theirs = await s.signup('Theirs Cafe', 9, OTHER);
+    const mine = await login();
+    expect(await s.call({ action: 'cafecards', session: mine.session, cafe: theirs.cafe.id })).toEqual({ ok: false, error: 'not_yours' });
+  });
+});
+
 describe('café branding', () => {
   let s;
   beforeEach(() => { s = setup(); });
