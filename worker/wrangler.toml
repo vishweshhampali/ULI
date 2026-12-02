@@ -14,7 +14,7 @@ preview_urls = false
 ISSUER_ID = "3388000000023237736"
 PAGES_BASE = "https://vishweshhampali.github.io/ULI/web"
 ALLOWED_ORIGINS = "https://vishweshhampali.github.io"
-GOOGLE_CLIENT_ID = ""   # OAuth client ID for café sign-in (set after creating it)
+GOOGLE_CLIENT_ID = "668862993776-97p5nm111ivmagh8q76v5qp91e8e463k.apps.googleusercontent.com"   # OAuth client ID for café sign-in (set after creating it)
 
 [[d1_databases]]
 binding = "DB"

@@ -1,7 +1,7 @@
 // Public settings for the web pages. Nothing here is secret: anyone can read these files.
 
-// The live backend. Until the Cloudflare Worker is switched on this stays the Apps Script URL.
-export const API_URL = 'https://script.google.com/macros/s/AKfycbxDJ-mtImi-fvQscfWtzg36FPBEw3k4uf7jUwrYDlsepvl99EoSTvvV3pN4kTs8lnU1/exec';
+// The live backend: the Cloudflare Worker.
+export const API_URL = 'https://stamp-card.vishweshhampali.workers.dev/';
 
 // OAuth client ID for café owner sign-in on start.html (Google Cloud console → Credentials).
-export const GOOGLE_CLIENT_ID = '';
+export const GOOGLE_CLIENT_ID = '668862993776-97p5nm111ivmagh8q76v5qp91e8e463k.apps.googleusercontent.com';
