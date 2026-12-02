@@ -5,18 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Comeagain: stamp cards for your café</title>
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <style>
   #staffQr svg { width: 70%; height: auto; display: block; margin: .5rem auto; }
-  .linkbox { word-break: break-all; font: .8rem ui-monospace, monospace; background: var(--soft); padding: .6rem; border-radius: .4rem; }
-  .alert { border-left: 4px solid var(--bad); }
-  select { font: inherit; width: 100%; padding: .7rem; border-radius: .6rem; border: 2px solid var(--line); background: #fff; }
-  .rcode { text-transform: uppercase; }
 </style>
 </head>
 <body>
 <header class="topbar">
-  <a class="wordmark" href="index.html">Come<span>again</span></a>
+  <a class="wordmark" href="index.html"><img src="assets/mark.svg" alt="">Comeagain</a>
   <span class="hint"><span id="email"></span> <a href="#" id="signout" class="hidden">Sign out</a></span>
 </header>
 <div id="msg" class="msg hidden"></div>
@@ -136,16 +133,15 @@
     <input name="name" maxlength="60" placeholder="Corner Café" autocomplete="organization"></label>
   <label class="field">The reward
     <input name="reward" maxlength="40" placeholder="Free coffee"></label>
-  <div class="field" style="margin-top:.7rem"><b>Stamps for the reward</b>
-    <div class="chips stampChips"></div>
-  </div>
+  <span class="field-title">Stamps for the reward</span>
+  <div class="chips stampChips"></div>
 </template>
 
 <template id="lookTpl">
-  <div class="field" style="margin-top:.7rem"><b>Card colour</b>
-    <div class="swatches"></div>
-  </div>
-  <div class="field" style="margin-top:.7rem"><b>Logo</b> <span class="hint">(optional, square works best)</span>
+  <span class="field-title">Card colour</span>
+  <div class="swatches"></div>
+  <span class="field-title">Logo <span class="hint">(optional, square works best)</span></span>
+  <div>
     <div class="logo-pick">
       <img class="logoImg hidden" alt="">
       <div class="ph logoPh"></div>

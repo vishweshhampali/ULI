@@ -3,85 +3,98 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Comeagain: your café's stamp card in Google Wallet</title>
+<title>Comeagain: the stamp card in your customers' Google Wallet</title>
 <meta name="description" content="A digital stamp card for cafés in Google Wallet. Set up in two minutes. No app, and your customers never sign up.">
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <style>
   body { max-width: 40rem; }
-  .hero { text-align: center; padding: 2rem 1.2rem 1.5rem; margin: 0 -1rem; background: var(--red); color: #fff; }
-  .hero h1 { font-size: 2.1rem; line-height: 1.1; margin: .3rem 0 .6rem; letter-spacing: -.02em; }
-  .hero p { font-size: 1.1rem; opacity: .95; }
-  .hero .hint { color: #fff; opacity: .85; }
-  .hero button { background: #fff; color: var(--red); }
-  .kicker { font-weight: 800; letter-spacing: .08em; text-transform: uppercase; font-size: .8rem; opacity: .9; }
-  .cta { display: block; max-width: 22rem; margin: 1rem auto .3rem; text-decoration: none; }
-  #demo { margin-top: -.5rem; }
-  section { margin: 2rem 0; }
-  h2 { font-size: 1.35rem; }
-  .steps3 { display: grid; gap: .6rem; counter-reset: s; padding: 0; }
-  .steps3 li { list-style: none; background: #fff; border: 1px solid var(--line); border-radius: .8rem; padding: .8rem .9rem .8rem 3rem; position: relative; }
-  .steps3 li::before { counter-increment: s; content: counter(s); position: absolute; left: .8rem; top: .75rem; width: 1.6rem; height: 1.6rem;
-    border-radius: 50%; background: var(--red); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: .9rem; }
-  .why { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
-  .why div { background: #fff; border: 1px solid var(--line); border-radius: .8rem; padding: .8rem; }
-  .why b { display: block; margin-bottom: .2rem; }
-  .price { text-align: center; background: #fff; border: 2px solid var(--brand); border-radius: 1rem; padding: 1.2rem; }
-  .price .big { font-size: 2rem; font-weight: 800; }
-  details { background: #fff; border: 1px solid var(--line); border-radius: .7rem; padding: .7rem .9rem; margin: .5rem 0; }
-  summary { font-weight: 600; cursor: pointer; }
-  footer { text-align: center; color: var(--grey); font-size: .85rem; margin: 2rem 0 1rem; }
+  .hero { padding: 1.6rem 0 .5rem; }
+  .hero h1 { font-size: 2.4rem; line-height: 1.05; letter-spacing: -.035em; margin: 0 0 .8rem; }
+  .hero h1 em { font-style: normal; color: var(--red); }
+  .lead { font-size: 1.15rem; color: #333; max-width: 32rem; }
+  .cta { display: flex; gap: .6rem; margin: 1.2rem 0 .4rem; }
+  .cta a { flex: 1; text-decoration: none; }
+  section { margin: 2.8rem 0; }
+  .eyebrow { color: var(--red); font-weight: 800; font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 .3rem; }
+  .how { display: grid; gap: 1.1rem; padding: 0; counter-reset: s; }
+  .how li { list-style: none; display: grid; grid-template-columns: 2.4rem 1fr; gap: .8rem; align-items: start; }
+  .how li::before { counter-increment: s; content: counter(s); width: 2.4rem; height: 2.4rem; border-radius: 50%; background: var(--black); color: #fff;
+    display: grid; place-items: center; font-weight: 800; }
+  .how b { display: block; font-size: 1.05rem; }
+  .how span { color: var(--grey); }
+  .points { padding: 0; margin: .4rem 0; }
+  .points li { list-style: none; padding: .85rem 0 .85rem 2rem; border-bottom: 1px solid var(--line); position: relative; }
+  .points li::before { content: ""; position: absolute; left: .1rem; top: 1.1rem; width: 1.1rem; height: .55rem; border-left: 3px solid var(--red); border-bottom: 3px solid var(--red); transform: rotate(-45deg); }
+  .points b { display: block; }
+  .points span { color: var(--grey); }
+  .price { background: var(--black); color: #fff; border-radius: 1.2rem; padding: 1.6rem 1.4rem; }
+  .price .eyebrow { color: #ff5a52; }
+  .price .big { font-size: 2.6rem; font-weight: 900; letter-spacing: -.03em; line-height: 1; margin: .2rem 0 .6rem; }
+  .price p { color: #d0d0d0; }
+  .price button { margin-top: .8rem; }
+  details { border-bottom: 1px solid var(--line); padding: .9rem 0; }
+  summary { font-weight: 700; cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 1rem; }
+  summary::after { content: "+"; color: var(--red); font-weight: 800; font-size: 1.2rem; line-height: 1; }
+  details[open] summary::after { content: "–"; }
+  details p { color: #333; }
+  footer { border-top: 1px solid var(--line); margin-top: 2.5rem; padding-top: 1rem; display: flex; justify-content: space-between; align-items: center; color: var(--grey); font-size: .85rem; }
   footer a { color: inherit; }
-  @media (max-width: 30rem) { .why { grid-template-columns: 1fr; } .hero h1 { font-size: 1.7rem; } }
+  @media (max-width: 26rem) { .hero h1 { font-size: 2rem; } .cta { flex-direction: column; gap: 0; } }
 </style>
 </head>
 <body>
 <header class="topbar">
-  <a class="wordmark" href="index.html">Come<span>again</span></a>
+  <a class="wordmark" href="index.html"><img src="assets/mark.svg" alt="">Comeagain</a>
   <a href="start.html" class="hint">Café sign in</a>
 </header>
 
 <div class="hero">
-  <div class="kicker">Comeagain</div>
-  <h1>Your café's stamp card, in your customers' Google Wallet</h1>
-  <p>Set up in two minutes. No app to install, no hardware, and your customers never fill in a form.</p>
-  <a class="cta" href="start.html"><button class="big">Start free</button></a>
+  <h1>Turn first visits into <em>regulars.</em></h1>
+  <p class="lead">A stamp card that lives in your customers' Google Wallet. Set up in two minutes. No app, no hardware, no forms for your customers.</p>
+  <div class="cta">
+    <a href="start.html"><button class="big">Start free</button></a>
+    <a href="#how"><button class="big secondary">How it works</button></a>
+  </div>
   <p class="hint">Sign in with Google. Free while we're in pilot.</p>
 </div>
 
 <div id="demo"></div>
 
-<section>
-  <h2>How it works</h2>
-  <ol class="steps3">
-    <li><strong>Make your card.</strong> Your café name, the reward, how many stamps, your logo and colour.</li>
-    <li><strong>Put up the poster.</strong> Customers scan it and tap <em>Add to Google Wallet</em>. Done in seconds.</li>
-    <li><strong>Stamp at the till.</strong> Staff scan the customer's card with the shop phone. The card fills up on their phone, and the reward is one tap.</li>
+<section id="how">
+  <p class="eyebrow">How it works</p>
+  <h2>Three steps, no training</h2>
+  <ol class="how">
+    <li><div><b>Make your card</b><span>Your café name, the reward, how many stamps, your logo and colour.</span></div></li>
+    <li><div><b>Put up the poster</b><span>Customers scan it with their camera and tap Add to Google Wallet.</span></div></li>
+    <li><div><b>Stamp at the till</b><span>Scan their card with the shop phone. The stamps fill up on their phone.</span></div></li>
   </ol>
 </section>
 
 <section>
-  <h2>Why cafés like it</h2>
-  <div class="why">
-    <div><b>No queue at the till</b>Customers don't type a name, phone number or email. Scan, save, done.</div>
-    <div><b>No spam, ever</b>We never message your customers. They keep the card because they want it.</div>
-    <div><b>Nothing to lose</b>The card lives in Google Wallet, so no more forgotten or soggy paper cards.</div>
-    <div><b>No copying stamps</b>Only your shop phone can stamp, and an old screenshot doesn't work after a reward.</div>
-    <div><b>Any phone at the till</b>Staff stamp with the phone camera. No app, no card reader.</div>
-    <div><b>Your numbers</b>See customers, stamps and rewards, and download them as a spreadsheet.</div>
-  </div>
+  <p class="eyebrow">Why cafés pick it</p>
+  <h2>Simple for you. Nothing to fill in for them.</h2>
+  <ul class="points">
+    <li><b>No queue at the till</b><span>Customers never type a name, number or email.</span></li>
+    <li><b>No spam, ever</b><span>We never message your customers.</span></li>
+    <li><b>Never lost</b><span>The card lives in Google Wallet, not in a pocket.</span></li>
+    <li><b>Can't be faked</b><span>Only your shop phone stamps. Old screenshots stop working after a reward.</span></li>
+    <li><b>Any phone at the till</b><span>Stamp with the phone camera. No app, no card reader.</span></li>
+    <li><b>Your numbers</b><span>Customers, stamps and rewards, with a spreadsheet download.</span></li>
+  </ul>
 </section>
 
 <section>
   <div class="price">
-    <div class="hint">Pilot</div>
+    <p class="eyebrow">Pilot</p>
     <div class="big">Free</div>
-    <p>Unlimited customers and stamps. Tell us what you'd pay once it's earned its place at your counter.</p>
+    <p>Unlimited customers and stamps while we're in pilot. Tell us what it's worth once it's earned its place at your counter.</p>
     <a href="start.html"><button>Start free</button></a>
   </div>
 </section>
 
 <section>
-  <h2>Questions</h2>
+  <p class="eyebrow">Questions</p>
   <details><summary>Do my customers need an app or an account?</summary>
     <p>No. They scan your poster and add the card to Google Wallet, which is already on Android phones. We never ask who they are.</p></details>
   <details><summary>What about iPhones?</summary>
@@ -92,16 +105,17 @@
   <details><summary>What do I need at the café?</summary>
     <p>Any phone with a camera for stamping, and a printer for the poster.</p></details>
   <details><summary>Can someone stamp their own card?</summary>
-    <p>No. Stamping needs the private staff link that only your shop phone has, and a card can only get one stamp a minute.</p></details>
+    <p>No. Stamping needs the private staff link on your shop phone, and a card can only get one stamp a minute.</p></details>
 </section>
 
 <footer>
-  Comeagain · <a href="privacy.html">Privacy</a> · <a href="https://github.com/vishweshhampali/ULI">Open source</a>
+  <span>© Comeagain</span>
+  <span><a href="privacy.html">Privacy</a> · <a href="https://github.com/vishweshhampali/ULI">Open source</a></span>
 </footer>
 
 <script type="module">
 import { renderPass } from './brand.js';
-renderPass(document.getElementById('demo'), { name: 'Corner Café', reward: 'Free coffee', target: 9, color: '#1e6b52' }, 6);
+renderPass(document.getElementById('demo'), { name: 'Corner Café', reward: 'Free coffee', target: 9, color: '#0b0b0b' }, 6);
 </script>
 </body>
 </html>

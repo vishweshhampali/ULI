@@ -1,7 +1,7 @@
 // Café branding on the pages: the pass preview and theme colours. No network calls here.
 
 export const DEFAULT_COLOR = '#5b3a29';
-export const COLORS = ['#5b3a29', '#e5172b', '#1e6b52', '#1d4e89', '#7a2e4d', '#c0532b', '#222222'];
+export const COLORS = ['#5b3a29', '#e10600', '#0b0b0b', '#1e6b52', '#1d4e89', '#7a2e4d', '#c0532b'];
 
 /** Black or white text, whichever reads better on this background. */
 export function inkFor(hex) {

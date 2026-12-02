@@ -398,7 +398,8 @@ test('the stamp page treats "in progress" as not confirmed and retries the same 
 
 test('landing page: pitch, demo card and Start free', async ({ page }) => {
   await page.goto('/index.html');
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Google Wallet');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Turn first visits into regulars.');
+  await expect(page.locator('.wordmark img')).toHaveAttribute('src', 'assets/mark.svg');
   await expect(page.locator('#demo .pass')).toContainText('Corner Café stamp card');
   await page.getByRole('button', { name: 'Start free' }).first().click();
   await expect(page).toHaveURL(/start\.html$/);

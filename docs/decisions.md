@@ -166,3 +166,13 @@ Cloudflare Workers + D1 for the live backend.
   table (migration `0003_sessions.sql`), with the owner's email and expiry; expired rows are removed by
   the hourly job. The token is kept in the owner's browser (`localStorage`) and sent instead of the ID
   token; "Sign out" deletes it on both sides. The Google ID token itself is not kept.
+
+## 2026-12-02: Red and black redesign
+
+- **Theme changed to red (`#e10600`) and black on white**, one clean stylesheet for every page: bold black
+  headings, red for the main action and accents, black for secondary actions and selected states.
+- **Logo:** two white arrows chasing each other round a red circle (`web/assets/mark.svg`), the "come again"
+  cycle. It is the favicon, the header mark, a small "Comeagain" credit on the join page and poster, and
+  (as `assets/logo.png`) the pass logo for cafés that have not uploaded their own.
+- Landing page rewritten to be shorter and easier to scan: one headline, two buttons, three steps, six
+  reasons, a black pilot-pricing card, and a plain FAQ.
