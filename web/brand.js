@@ -1,4 +1,5 @@
 // Café branding on the pages: the pass preview and theme colours. No network calls here.
+import qrcode from './vendor/qrcode.mjs';
 
 export const DEFAULT_COLOR = '#5b3a29';
 export const COLORS = ['#5b3a29', '#e10600', '#0b0b0b', '#1e6b52', '#1d4e89', '#7a2e4d', '#c0532b'];
@@ -62,7 +63,7 @@ export function renderPass(box, cafe, count = 3) {
   row.append(stamps, reward);
 
   const qr = el('div', 'pass-qr');
-  qr.append(el('div', 'pass-qr-box'), el('div', 'pass-code', 'ABCD-EFGH'));
+  qr.append(sampleQr(), el('div', 'pass-code', 'ABCD-EFGH'));
 
   const grid = el('img', 'pass-grid');
   grid.src = `assets/grid/${target}-${shown}.png`;
@@ -70,6 +71,21 @@ export function renderPass(box, cafe, count = 3) {
 
   pass.append(head, title, row, qr, grid);
   box.append(pass);
+}
+
+// A real QR code for a made-up card, so the preview looks like the pass. Made once.
+let qrSvg;
+function sampleQr() {
+  if (!qrSvg) {
+    const q = qrcode(0, 'M');
+    q.addData('ABCDEFGHJKMNPQRSTVWXYZ0123');
+    q.make();
+    qrSvg = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+  }
+  const box = el('div', 'pass-qr-box');
+  box.innerHTML = qrSvg;
+  box.setAttribute('aria-hidden', 'true');
+  return box;
 }
 
 /**

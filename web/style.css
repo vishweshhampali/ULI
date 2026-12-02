@@ -114,8 +114,7 @@ label.field input { font-weight: 400; margin-top: .35rem; }
 .pass-label { font-size: .75rem; opacity: .8; }
 .pass-value { font-size: 1.05rem; font-weight: 600; }
 .pass-qr { background: #fff; color: #333; border-radius: .7rem; width: 9rem; margin: 1rem auto; padding: .6rem; text-align: center; }
-.pass-qr-box { aspect-ratio: 1; border-radius: .2rem;
-  background: conic-gradient(#222 25%, #fff 0 50%, #222 0 75%, #fff 0) 0 0 / 22% 22%; }
+.pass-qr-box svg { display: block; width: 100%; height: auto; }
 .pass-code { font: 600 .8rem ui-monospace, monospace; margin-top: .3rem; }
 .pass-grid { display: block; width: calc(100% + 2rem); margin: 0 -1rem; }
 
