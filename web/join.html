@@ -9,6 +9,11 @@
 <body>
 <h1>Get your stamp card</h1>
 <p>Collect stamps in Google Wallet. No app, no sign-up, no name or email.</p>
+<div id="already" class="hidden">
+  <div class="msg ok">You already have a stamp card for this café on this phone.</div>
+  <p>Open <strong>Google Wallet</strong> and show the card at the counter. Stamps go on that card.</p>
+  <button id="another" class="secondary">I deleted or lost it: get a new card</button>
+</div>
 <button id="add" class="big">Add to Google Wallet</button>
 <div id="msg" class="msg hidden"></div>
 <p class="muted">We keep only a random card number, your stamp count and the date of your last stamp.
@@ -28,13 +33,28 @@ const errors = {
   network: 'No connection. Check your internet and try again.',
 };
 
+// Remembered on this phone only (never sent anywhere), so a second scan of the counter QR
+// doesn't create a second card by accident.
+const seenKey = `card:${cafe}`;
 if (!cafe) { btn.disabled = true; show(errors.unknown_cafe); }
+else if (localStorage.getItem(seenKey)) {
+  btn.classList.add('hidden');
+  document.getElementById('already').classList.remove('hidden');
+}
+document.getElementById('another').addEventListener('click', () => {
+  document.getElementById('already').classList.add('hidden');
+  btn.classList.remove('hidden');
+});
 
 btn.addEventListener('click', async () => {
   btn.disabled = true;
   btn.textContent = 'Creating your card…';
   const res = await call({ action: 'join', cafe });
-  if (res.ok && res.link) { location.href = res.link; return; }
+  if (res.ok && res.link) {
+    localStorage.setItem(seenKey, String(Date.now()));
+    location.href = res.link;
+    return;
+  }
   show(errors[res.error] || 'Something went wrong. Please try again.');
   btn.disabled = false;
   btn.textContent = 'Add to Google Wallet';

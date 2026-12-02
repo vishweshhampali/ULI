@@ -156,6 +156,25 @@ test.describe('join page', () => {
     expect(requests).toEqual([{ action: 'join', cafe: 'cafe-a' }]);
   });
 
+  test('a second scan on the same phone points to the existing card instead of making another', async ({ page }) => {
+    const requests = await mockApi(page, () => ({ ok: true, link: 'http://localhost:4173/style.css?saved' }));
+    await page.goto('/join.html?c=cafe-a');
+    await page.getByRole('button', { name: 'Add to Google Wallet' }).click();
+    await expect(page).toHaveURL(/saved$/);
+
+    await page.goto('/join.html?c=cafe-a');
+    await expect(page.getByText('You already have a stamp card for this café')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add to Google Wallet' })).toBeHidden();
+    await page.goto('/join.html?c=cafe-b'); // another café is fine
+    await expect(page.getByRole('button', { name: 'Add to Google Wallet' })).toBeVisible();
+
+    await page.goto('/join.html?c=cafe-a');
+    await page.getByRole('button', { name: 'I deleted or lost it' }).click();
+    await page.getByRole('button', { name: 'Add to Google Wallet' }).click();
+    await expect(page).toHaveURL(/saved$/);
+    expect(requests).toHaveLength(2);
+  });
+
   test('explains an unknown café', async ({ page }) => {
     await mockApi(page, () => ({ ok: false, error: 'unknown_cafe' }));
     await page.goto('/join.html?c=nope');
@@ -233,8 +252,13 @@ test.describe('café owner page', () => {
     await expect(page.getByRole('link', { name: 'Counter QR poster' })).toHaveAttribute('href', 'http://localhost:4173/counter.html?c=corner-cafe-ab12c');
     await expect(page.getByRole('button', { name: 'Download cards (spreadsheet)' })).toBeEnabled();
 
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.getByRole('button', { name: 'Copy link' }).click();
+    await expect(page.getByRole('button', { name: 'Copied ✓' })).toBeVisible();
+
     await page.getByRole('button', { name: "I've opened it on the shop phone" }).click();
     await expect(page.locator('#staffBox')).toBeHidden();
+    await expect(page.locator('#msg')).toContainText('Staff phone set up');
     await expect(page.locator('#staffLink')).toHaveText('');
   });
 

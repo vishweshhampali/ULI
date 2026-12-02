@@ -134,3 +134,13 @@ Cloudflare Workers + D1 for the live backend.
 - **Migration:** `migrateToWorker()` copies cafés (with staff secret hashes, so staff links keep
   working) and every card (so existing passes keep working) into D1. Class and object IDs are
   unchanged. The old Apps Script live code stays until the switch-over is confirmed, then is removed.
+
+## 2026-12-02: Duplicate cards
+
+- **One customer can still hold two cards, by design.** The server knows nothing about who a card
+  belongs to (no account, device ID or IP), so it cannot tell two cards apart. A second card gives no
+  extra rewards: every stamp still needs staff to stamp it at a purchase.
+- **Accidental duplicates are prevented on the phone.** After a card is created, the join page stores
+  `card:<café id>` in that browser's localStorage (never sent anywhere). The next scan of the counter
+  QR says "you already have a card" and offers "I deleted or lost it: get a new card". A private tab or
+  another browser gets around it; that is accepted.

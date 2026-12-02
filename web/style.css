@@ -3,8 +3,15 @@
 body { margin: 0 auto; max-width: 28rem; padding: 1rem; font: 17px/1.45 system-ui, sans-serif; color: var(--ink); background: var(--bg); }
 h1 { font-size: 1.4rem; margin: .5rem 0 1rem; }
 button, input { font: inherit; width: 100%; padding: .85rem 1rem; border-radius: .6rem; margin: .3rem 0; }
-button { border: 0; background: var(--brand); color: #fff; font-weight: 600; }
+button { border: 0; background: var(--brand); color: #fff; font-weight: 600; cursor: pointer;
+  transition: transform .08s ease, filter .15s ease, background-color .15s ease; -webkit-tap-highlight-color: transparent; }
+button:hover:not([disabled]) { filter: brightness(1.12); }
+button:active:not([disabled]) { transform: scale(.97); filter: brightness(.9); }
+button:focus-visible { outline: 3px solid #d8a657; outline-offset: 2px; }
+button[disabled] { cursor: default; }
+button.done { background: var(--ok); border-color: var(--ok); color: #fff; }
 button.secondary { background: transparent; color: var(--brand); border: 2px solid var(--brand); }
+button.secondary:hover:not([disabled]) { background: #f1e8e2; filter: none; }
 button.big { padding: 1.3rem; font-size: 1.3rem; }
 button[disabled] { opacity: .55; }
 input { border: 2px solid #cbbdb4; background: #fff; text-transform: uppercase; letter-spacing: .08em; }
@@ -16,3 +23,4 @@ video { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: .8rem; b
 .count { font-size: 3rem; font-weight: 700; text-align: center; margin: .5rem 0; }
 .code { font: 600 1.4rem ui-monospace, monospace; text-align: center; letter-spacing: .1em; }
 .muted { color: #6b5d55; font-size: .9rem; }
+a { cursor: pointer; }

@@ -155,6 +155,7 @@ async function api(body) {
 function say(text, ok = false) {
   $('msg').textContent = text;
   $('msg').className = `msg ${ok ? 'ok' : 'bad'}`;
+  $('msg').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 // ---------- staff link (shown once) ----------
@@ -169,8 +170,19 @@ function showStaff(cafe, token) {
   $('staffBox').classList.remove('hidden');
   $('staffBox').scrollIntoView({ behavior: 'smooth' });
 }
-$('copyStaff').addEventListener('click', () => navigator.clipboard?.writeText($('staffLink').textContent));
+$('copyStaff').addEventListener('click', async () => {
+  const btn = $('copyStaff');
+  try {
+    await navigator.clipboard.writeText($('staffLink').textContent);
+    btn.textContent = 'Copied ✓';
+  } catch {
+    btn.textContent = 'Copy failed: select the link and copy it';
+  }
+  btn.classList.add('done');
+  setTimeout(() => { btn.textContent = 'Copy link'; btn.classList.remove('done'); }, 2500);
+});
 $('doneStaff').addEventListener('click', () => {
+  say('Staff phone set up. You can open this page again any time to make a new staff link.', true);
   $('staffBox').classList.add('hidden');
   $('staffLink').textContent = '';
   $('staffQr').innerHTML = '';
