@@ -16,7 +16,7 @@ GOOGLE_CLIENT_ID = ""   # OAuth client ID for cafÃ© sign-in (set after creatin
 [[d1_databases]]
 binding = "DB"
 database_name = "stamp-card"
-database_id = "REPLACE_WITH_ID_FROM_wrangler_d1_create"
+database_id = "71998a17-6c45-4269-b2ea-5d876bd71ba8"
 migrations_dir = "migrations"
 
 [triggers]
