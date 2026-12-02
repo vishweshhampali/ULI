@@ -1,0 +1,402 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import crypto from 'node:crypto';
+import worker, { makeDeps } from '../../worker/src/index.js';
+import { handleRequest, base32Encode, parseCardInput, formatShortCode, slugify } from '../../worker/src/core.js';
+import { GoogleWalletProvider } from '../../worker/src/wallet.js';
+import { verifyGoogleIdToken, resetCertCache, importPrivateKey } from '../../worker/src/google.js';
+import { fakeD1 } from './d1.js';
+
+const OWNER = 'owner@example.com';
+const OTHER = 'someone@example.com';
+const NONCE = 'nonce123';
+const idToken = (email) => `good:${email}`;
+
+function fakeWallet() {
+  const w = { calls: [], fail: false };
+  const rec = (name) => async (...args) => {
+    if (w.fail) throw new Error('wallet down 429');
+    w.calls.push([name, ...args.map((a) => ({ ...a }))]);
+    return name === 'createSaveLink' ? 'https://pay.google.com/gp/v/save/x' : undefined;
+  };
+  for (const n of ['setupCafe', 'createSaveLink', 'updateCount', 'markRedeemed']) w[n] = rec(n);
+  return w;
+}
+
+function setup() {
+  const env = { DB: fakeD1(), SERVICE_SECRET: 'svc-secret', ALLOWED_ORIGINS: 'https://pages.example' };
+  const clock = { t: Date.parse('2026-12-02T09:00:00Z') };
+  const wallet = fakeWallet();
+  const overrides = {
+    wallet,
+    now: () => clock.t,
+    verifyIdToken: async (token, nonce) => (token.startsWith('good:') && nonce === NONCE ? token.slice(5) : null),
+  };
+  const deps = makeDeps(env, overrides);
+  const call = (body) => handleRequest(body, deps);
+  const tick = (ms) => { clock.t += ms; };
+
+  const signup = async (name = 'Corner Café', target = 3, email = OWNER) => {
+    const r = await call({ action: 'signup', idToken: idToken(email), nonce: NONCE, name, target });
+    return { ...r, staff: (card, req) => call({ action: 'stamp', cafe: r.cafe.id, token: r.staffToken, card, req }) };
+  };
+  const join = async (cafeId) => {
+    const r = await call({ action: 'join', cafe: cafeId });
+    const row = env.DB.raw.prepare('SELECT card_id FROM cards ORDER BY rowid DESC LIMIT 1').get();
+    return { res: r, cardId: row?.card_id };
+  };
+  const http = (path, init = {}) => worker.fetch(new Request(`https://w.example${path}`, init), env, {}, overrides);
+  return { env, deps, wallet, call, tick, signup, join, http, clock };
+}
+
+const rows = (s, sql) => s.env.DB.raw.prepare(sql).all();
+
+describe('ids and codes', () => {
+  it('encodes and parses card codes as before', () => {
+    expect(base32Encode(new Array(16).fill(255))).toBe('ZZZZZZZZZZZZZZZZZZZZZZZZZW');
+    expect(parseCardInput('abcd-efgo')).toEqual({ short: 'ABCDEFG0' });
+    expect(parseCardInput('x')).toBeNull();
+  });
+  it('makes café ids from names', () => {
+    expect(slugify('Bean & Leaf Café')).toBe('bean-leaf-cafe');
+    expect(slugify('☕')).toBe('cafe');
+    expect(slugify('A very long café name that goes on and on')).toHaveLength(24);
+  });
+});
+
+describe('café sign-up and management', () => {
+  let s;
+  beforeEach(() => { s = setup(); });
+
+  it('needs a valid Google sign-in', async () => {
+    expect(await s.call({ action: 'signup', idToken: 'bad', nonce: NONCE, name: 'X Cafe' })).toEqual({ ok: false, error: 'signin' });
+    expect(await s.call({ action: 'signup', idToken: idToken(OWNER), nonce: 'other', name: 'X Cafe' })).toEqual({ ok: false, error: 'signin' });
+  });
+
+  it('creates a café with a staff token that works, and sets up its pass class', async () => {
+    const r = await s.signup('Corner Café', 3);
+    expect(r.ok).toBe(true);
+    expect(r.cafe).toMatchObject({ name: 'Corner Café', target: 3, sheetUrl: null });
+    expect(r.cafe.id).toMatch(/^corner-cafe-[0-9a-z]{5}$/);
+    expect(r.staffToken).toMatch(/^[0-9A-Z]{32}$/);
+    const [row] = rows(s, 'SELECT * FROM cafes');
+    expect(row.owner_email).toBe(OWNER);
+    expect(row.secret_hash).not.toContain(r.staffToken);
+    expect(s.wallet.calls[0][0]).toBe('setupCafe');
+    const { cardId } = await s.join(r.cafe.id);
+    expect(await r.staff(cardId)).toMatchObject({ ok: true, card: { count: 1, target: 3 } });
+  });
+
+  it('checks the name and target', async () => {
+    expect((await s.signup('x')).error).toBe('bad_name');
+    expect((await s.signup('Good Name', 0)).error).toBe('bad_target');
+    expect((await s.signup('Good Name', 21)).error).toBe('bad_target');
+  });
+
+  it('limits cafés per owner and sign-ups per hour', async () => {
+    for (let i = 0; i < 5; i++) expect((await s.signup(`Cafe ${i}`)).ok).toBe(true);
+    expect((await s.signup('Cafe 6')).error).toBe('too_many_cafes');
+    s.deps.config.signupsPerHour = 6;
+    expect((await s.signup('Cafe 7', 9, OTHER)).ok).toBe(true);
+    expect((await s.signup('Cafe 8', 9, OTHER)).error).toBe('busy');
+    expect(rows(s, 'SELECT kind FROM alerts')).toEqual([{ kind: 'signups' }]);
+  });
+
+  it('owners see and change only their own cafés', async () => {
+    const mine = await s.signup('Mine Cafe');
+    await s.signup('Theirs Cafe', 9, OTHER);
+    const list = await s.call({ action: 'mycafes', idToken: idToken(OWNER), nonce: NONCE });
+    expect(list.cafes.map((c) => c.name)).toEqual(['Mine Cafe']);
+
+    const theirs = rows(s, `SELECT id FROM cafes WHERE owner_email = '${OTHER}'`)[0].id;
+    expect(await s.call({ action: 'updatecafe', idToken: idToken(OWNER), nonce: NONCE, cafe: theirs, name: 'Hacked' }))
+      .toEqual({ ok: false, error: 'not_yours' });
+    const up = await s.call({ action: 'updatecafe', idToken: idToken(OWNER), nonce: NONCE, cafe: mine.cafe.id, name: 'Mine Renamed', target: 5 });
+    expect(up).toMatchObject({ ok: true, cafe: { name: 'Mine Renamed', target: 5 } });
+    expect(s.wallet.calls.at(-1)[0]).toBe('setupCafe');
+  });
+
+  it('a new staff link stops the old one', async () => {
+    const r = await s.signup();
+    const { cardId } = await s.join(r.cafe.id);
+    const n = await s.call({ action: 'newstafflink', idToken: idToken(OWNER), nonce: NONCE, cafe: r.cafe.id });
+    expect(n.staffToken).not.toBe(r.staffToken);
+    expect(await r.staff(cardId)).toEqual({ ok: false, error: 'unauthorised' });
+    expect(await s.call({ action: 'stamp', cafe: r.cafe.id, token: n.staffToken, card: cardId })).toMatchObject({ ok: true });
+  });
+});
+
+describe('join', () => {
+  let s, cafe;
+  beforeEach(async () => { s = setup(); cafe = await s.signup('Corner Cafe', 9); });
+
+  it('creates a random card only, with the pass', async () => {
+    const { res } = await s.join(cafe.cafe.id);
+    expect(res).toEqual({ ok: true, link: 'https://pay.google.com/gp/v/save/x' });
+    const [card] = rows(s, 'SELECT * FROM cards');
+    expect(Object.keys(card)).toEqual(['card_id', 'cafe_id', 'pass_id', 'count', 'redeemed', 'last_stamp_at']);
+    expect(card.card_id).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+  });
+
+  it('unknown café', async () => {
+    expect(await s.call({ action: 'join', cafe: 'nope' })).toEqual({ ok: false, error: 'unknown_cafe' });
+  });
+
+  it('removes the card and alerts when Wallet fails', async () => {
+    s.wallet.fail = true;
+    expect((await s.join(cafe.cafe.id)).res).toEqual({ ok: false, error: 'wallet_error' });
+    expect(rows(s, 'SELECT * FROM cards')).toHaveLength(0);
+    expect(rows(s, 'SELECT kind FROM alerts')).toEqual([{ kind: 'wallet' }]);
+  });
+
+  it('refuses floods and alerts once', async () => {
+    s.deps.config.joinsPerMinute = 3;
+    const res = [];
+    for (let i = 0; i < 6; i++) res.push((await s.join(cafe.cafe.id)).res);
+    expect(res.filter((r) => r.error === 'busy')).toHaveLength(3);
+    expect(rows(s, 'SELECT kind FROM alerts')).toEqual([{ kind: `limit:${cafe.cafe.id}` }]);
+  });
+
+  it('alerts on an unusual hour', async () => {
+    s.deps.config.alertJoinsPerHour = 4;
+    for (let i = 0; i < 6; i++) { await s.join(cafe.cafe.id); s.tick(60_000); }
+    expect(rows(s, 'SELECT kind FROM alerts')).toEqual([{ kind: `hour:${cafe.cafe.id}` }]);
+  });
+});
+
+describe('stamp', () => {
+  let s, cafe, cardId;
+  beforeEach(async () => { s = setup(); cafe = await s.signup('Corner Cafe', 9); cardId = (await s.join(cafe.cafe.id)).cardId; });
+
+  it('stamps by full ID or short code and updates the pass', async () => {
+    expect(await cafe.staff(cardId)).toEqual({ ok: true, walletSynced: true, card: { shortCode: formatShortCode(cardId), count: 1, target: 9, full: false } });
+    s.tick(61_000);
+    expect(await cafe.staff(formatShortCode(cardId).toLowerCase())).toMatchObject({ ok: true, card: { count: 2 } });
+    expect(s.wallet.calls.at(-1)[0]).toBe('updateCount');
+  });
+
+  it('blocks a second stamp within a minute', async () => {
+    await cafe.staff(cardId);
+    s.tick(59_000);
+    expect(await cafe.staff(cardId)).toEqual({ ok: false, error: 'too_soon' });
+  });
+
+  it('rejects other cafés, bad secrets and bad codes', async () => {
+    const other = await s.signup('Other Cafe', 3, OTHER);
+    expect(await other.staff(cardId)).toEqual({ ok: false, error: 'wrong_cafe' });
+    expect(await other.staff(formatShortCode(cardId))).toEqual({ ok: false, error: 'not_found' });
+    expect(await s.call({ action: 'stamp', cafe: cafe.cafe.id, token: 'nope', card: cardId })).toEqual({ ok: false, error: 'unauthorised' });
+    expect(await cafe.staff('hello!')).toEqual({ ok: false, error: 'bad_code' });
+  });
+
+  it('stops at the target', async () => {
+    for (let i = 0; i < 9; i++) { await cafe.staff(cardId); s.tick(61_000); }
+    expect(await cafe.staff(cardId)).toMatchObject({ ok: false, error: 'full', card: { count: 9, full: true } });
+  });
+
+  it('keeps the stamp when Wallet fails, and alerts once', async () => {
+    s.wallet.fail = true;
+    expect(await cafe.staff(cardId)).toMatchObject({ ok: true, walletSynced: false, card: { count: 1 } });
+    s.tick(61_000);
+    await cafe.staff(cardId);
+    expect(rows(s, 'SELECT kind FROM alerts')).toEqual([{ kind: 'wallet' }]);
+  });
+
+  it('a stale write is refused, so two staff phones cannot both count one stamp', async () => {
+    const card = await s.deps.store.getCard(cardId);
+    expect(await s.deps.store.stampIf(card, 1, s.clock.t)).toBe(true);
+    expect(await s.deps.store.stampIf(card, 1, s.clock.t)).toBe(false);
+  });
+});
+
+describe('safe retries', () => {
+  const REQ = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+  let s, cafe, cardId;
+  beforeEach(async () => { s = setup(); cafe = await s.signup('Corner Cafe', 9); cardId = (await s.join(cafe.cafe.id)).cardId; });
+
+  it('the same request ID gets the first answer, never a second stamp', async () => {
+    const first = await cafe.staff(cardId, REQ);
+    s.tick(120_000);
+    expect(await cafe.staff(cardId, REQ)).toEqual(first);
+    expect(rows(s, 'SELECT count FROM cards')[0].count).toBe(1);
+  });
+
+  it('a repeat while the first is still running is told to retry', async () => {
+    await s.deps.store.claimRequest(`stamp:${cafe.cafe.id}:${REQ}`, s.clock.t);
+    expect(await cafe.staff(cardId, REQ)).toEqual({ ok: false, error: 'in_progress' });
+  });
+
+  it('old requests are cleaned up after 10 minutes', async () => {
+    await cafe.staff(cardId, REQ);
+    await s.deps.store.cleanup(s.clock.t + 11 * 60_000);
+    expect(rows(s, 'SELECT * FROM requests')).toHaveLength(0);
+  });
+});
+
+describe('redeem', () => {
+  let s, cafe, cardId;
+  const fill = async () => { for (let i = 0; i < 3; i++) { await cafe.staff(cardId); s.tick(61_000); } };
+  const redeem = (req) => s.call({ action: 'redeem', cafe: cafe.cafe.id, token: cafe.staffToken, card: cardId, req });
+  beforeEach(async () => { s = setup(); cafe = await s.signup('Corner Cafe', 3); cardId = (await s.join(cafe.cafe.id)).cardId; });
+
+  it('refuses a card that is not full', async () => {
+    expect(await redeem()).toEqual({ ok: false, error: 'not_full' });
+  });
+
+  it('issues a fresh card on the same pass; the old one is kept as history', async () => {
+    await fill();
+    const r = await redeem();
+    expect(r).toMatchObject({ ok: true, walletSynced: true, card: { count: 0, target: 3 } });
+    const all = rows(s, 'SELECT * FROM cards ORDER BY rowid');
+    expect(all).toHaveLength(2);
+    expect(all[0]).toMatchObject({ card_id: cardId, redeemed: 1, count: 3 });
+    expect(all[1]).toMatchObject({ pass_id: all[0].pass_id, redeemed: 0, count: 0 });
+    expect(s.wallet.calls.at(-1)[0]).toBe('markRedeemed');
+    expect(await cafe.staff(cardId)).toEqual({ ok: false, error: 'redeemed' }); // old screenshot
+  });
+
+  it('two redeems at once give one reward', async () => {
+    await fill();
+    const both = await Promise.all([redeem('r1r1r1r1r1r1r1r1r1r1'), redeem('r2r2r2r2r2r2r2r2r2r2')]);
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    expect(rows(s, 'SELECT * FROM cards')).toHaveLength(2);
+  });
+});
+
+describe('HTTP and internal endpoints', () => {
+  let s;
+  beforeEach(() => { s = setup(); });
+  const auth = { Authorization: 'Bearer svc-secret' };
+
+  it('answers the pages with CORS only for allowed origins', async () => {
+    const ok = await s.http('/', { method: 'POST', headers: { Origin: 'https://pages.example' }, body: '{"action":"join","cafe":"x"}' });
+    expect(ok.headers.get('Access-Control-Allow-Origin')).toBe('https://pages.example');
+    expect(await ok.json()).toEqual({ ok: false, error: 'unknown_cafe' });
+    const other = await s.http('/', { method: 'POST', headers: { Origin: 'https://evil.example' }, body: '{}' });
+    expect(other.headers.get('Access-Control-Allow-Origin')).toBeNull();
+    expect((await s.http('/', { method: 'POST', body: '{nope' })).status).toBe(400);
+  });
+
+  it('internal endpoints need the service secret', async () => {
+    expect((await s.http('/internal/cafes')).status).toBe(401);
+    expect((await s.http('/internal/cafes', { headers: { Authorization: 'Bearer wrong' } })).status).toBe(401);
+  });
+
+  it('lists cafés without secrets, and cards by short code only', async () => {
+    const cafe = await s.signup();
+    const { cardId } = await s.join(cafe.cafe.id);
+    const cafes = await (await s.http('/internal/cafes', { headers: auth })).json();
+    expect(cafes.cafes[0]).toMatchObject({ id: cafe.cafe.id, ownerEmail: OWNER });
+    expect(JSON.stringify(cafes)).not.toMatch(/secret/i);
+    const cards = await (await s.http(`/internal/cards?cafe=${cafe.cafe.id}`, { headers: auth })).json();
+    expect(cards.cards).toEqual([{ code: formatShortCode(cardId), pass: expect.any(String), count: 0, redeemed: false, lastStampAt: s.clock.t }]);
+    expect(JSON.stringify(cards)).not.toContain(cardId);
+  });
+
+  it('records the Sheet, hands out and acknowledges alerts', async () => {
+    const cafe = await s.signup();
+    const sheetId = '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789';
+    await s.http('/internal/sheet', { method: 'POST', headers: auth, body: JSON.stringify({ cafe: cafe.cafe.id, sheetId }) });
+    const mine = await s.call({ action: 'mycafes', idToken: idToken(OWNER), nonce: NONCE });
+    expect(mine.cafes[0].sheetUrl).toBe(`https://docs.google.com/spreadsheets/d/${sheetId}`);
+
+    await s.deps.store.addAlert('test', 'Subject', 'Body', s.clock.t, 1000);
+    const { alerts } = await (await s.http('/internal/alerts', { headers: auth })).json();
+    expect(alerts).toHaveLength(1);
+    await s.http('/internal/alerts/ack', { method: 'POST', headers: auth, body: JSON.stringify({ ids: [alerts[0].id] }) });
+    expect((await (await s.http('/internal/alerts', { headers: auth })).json()).alerts).toHaveLength(0);
+  });
+
+  it("removes a customer's card and its history on request", async () => {
+    const cafe = await s.signup();
+    const keep = (await s.join(cafe.cafe.id)).cardId;
+    const gone = (await s.join(cafe.cafe.id)).cardId;
+    const remove = (code) => s.http('/internal/remove', { method: 'POST', headers: auth, body: JSON.stringify({ cafe: cafe.cafe.id, code }) });
+    expect(await (await remove(formatShortCode(gone).toLowerCase())).json()).toEqual({ ok: true, removed: 1 });
+    expect(rows(s, 'SELECT card_id FROM cards')).toEqual([{ card_id: keep }]);
+    expect((await remove(formatShortCode(gone))).status).toBe(404);
+    expect((await remove('nonsense!')).status).toBe(400);
+  });
+
+  it('imports cafés and cards from the old Sheet once, keeping staff links and passes', async () => {
+    const secretHash = crypto.createHash('sha256').update('OLDSECRET').digest('hex');
+    const card = { cardId: base32Encode([...crypto.randomBytes(16)]), cafeId: 'friend-cafe', passId: 'PASS1', count: 4, redeemed: false, lastStampAt: 1 };
+    const body = JSON.stringify({ cafes: [{ id: 'friend-cafe', name: 'Friend', target: 9, secretHash, createdAt: 1 }], cards: [card] });
+    const a = await (await s.http('/internal/import', { method: 'POST', headers: auth, body })).json();
+    const b = await (await s.http('/internal/import', { method: 'POST', headers: auth, body })).json();
+    expect([a.added, b.added]).toEqual([2, 0]);
+    s.tick(61_000);
+    expect(await s.call({ action: 'stamp', cafe: 'friend-cafe', token: 'OLDSECRET', card: card.cardId })).toMatchObject({ ok: true, card: { count: 5 } });
+  });
+});
+
+// ---------- real crypto: Wallet JWTs and Google sign-in ----------
+
+const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+const PEM = privateKey.export({ type: 'pkcs8', format: 'pem' });
+
+describe('GoogleWalletProvider', () => {
+  it('signs the save link, patches silently, and shows the grid picture', async () => {
+    const sent = [];
+    const fetchFn = async (url, init) => {
+      sent.push({ url, method: init.method, body: init.body && typeof init.body === 'string' ? JSON.parse(init.body) : null });
+      const body = url.includes('oauth2') ? '{"access_token":"tok"}' : '{}';
+      return new Response(body, { status: 200 });
+    };
+    const w = GoogleWalletProvider({
+      issuerId: '338', saKeyJson: JSON.stringify({ client_email: `sa${Math.random()}@x`, private_key: PEM }),
+      logoUrl: 'https://p/logo.png', gridBaseUrl: 'https://p/assets/grid', fetchFn,
+    });
+    const cafe = { id: 'corner-cafe', name: 'Corner', target: 3 };
+    const card = { cardId: 'ABCDEFGHJKMNPQRSTVWXYZ0123', passId: 'PASS', count: 0 };
+    const link = await w.createSaveLink(card, cafe);
+    const [h, p, sig] = link.split('/save/')[1].split('.');
+    expect(crypto.verify('sha256', Buffer.from(`${h}.${p}`), publicKey, Buffer.from(sig, 'base64url'))).toBe(true);
+    expect(JSON.parse(Buffer.from(p, 'base64url'))).toMatchObject({ aud: 'google', typ: 'savetowallet' });
+    const created = sent.find((x) => x.url.endsWith('/loyaltyObject'));
+    expect(created.body).toMatchObject({ id: '338.PASS', classId: '338.cafe_corner_cafe', barcode: { value: card.cardId, alternateText: 'ABCD-EFGH' } });
+
+    await w.updateCount({ ...card, count: 2 }, cafe);
+    const patch = sent.at(-1);
+    expect(patch.method).toBe('PATCH');
+    expect(patch.body).toEqual({
+      loyaltyPoints: { label: 'Stamps', balance: { string: '2 / 3' } },
+      heroImage: { sourceUri: { uri: 'https://p/assets/grid/3-2.png' }, contentDescription: { defaultValue: { language: 'en', value: '2 of 3 stamps' } } },
+    });
+    expect(sent.filter((x) => x.url.includes('oauth2'))).toHaveLength(1); // token reused
+  });
+});
+
+describe('Google sign-in token check', () => {
+  const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' };
+  const fetchFn = async () => new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
+  const now = Date.parse('2026-12-02T09:00:00Z');
+  const base = { iss: 'https://accounts.google.com', aud: 'client-1', exp: now / 1000 + 600, nonce: NONCE, email: 'Owner@Example.com', email_verified: true };
+  const check = (t, nonce = NONCE) => verifyGoogleIdToken(t, nonce, { clientId: 'client-1', fetchFn, nowMs: now });
+  beforeEach(resetCertCache);
+
+  it('accepts a valid token and returns the email in lower case', async () => {
+    const key = await importPrivateKey(PEM);
+    const head = Buffer.from(JSON.stringify({ alg: 'RS256', kid: 'k1' })).toString('base64url');
+    const body = Buffer.from(JSON.stringify(base)).toString('base64url');
+    const sig = Buffer.from(await crypto.webcrypto.subtle.sign('RSASSA-PKCS1-v1_5', key, Buffer.from(`${head}.${body}`))).toString('base64url');
+    expect(await check(`${head}.${body}.${sig}`)).toBe('owner@example.com');
+    expect(await check(`${head}.${body}.${sig}`, 'wrong-nonce')).toBeNull();
+  });
+
+  it('rejects bad signatures, audiences, expiry and unverified emails', async () => {
+    const sign = async (claims, pem = PEM) => {
+      const key = await importPrivateKey(pem);
+      const head = Buffer.from(JSON.stringify({ alg: 'RS256', kid: 'k1' })).toString('base64url');
+      const body = Buffer.from(JSON.stringify(claims)).toString('base64url');
+      const sig = Buffer.from(await crypto.webcrypto.subtle.sign('RSASSA-PKCS1-v1_5', key, Buffer.from(`${head}.${body}`))).toString('base64url');
+      return `${head}.${body}.${sig}`;
+    };
+    const otherPem = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' });
+    expect(await check(await sign(base, otherPem))).toBeNull();
+    expect(await check(await sign({ ...base, aud: 'someone-else' }))).toBeNull();
+    expect(await check(await sign({ ...base, exp: now / 1000 - 1 }))).toBeNull();
+    expect(await check(await sign({ ...base, email_verified: false }))).toBeNull();
+    expect(await check(await sign({ ...base, iss: 'https://evil.example' }))).toBeNull();
+    expect(await check('not.a.token')).toBeNull();
+  });
+});

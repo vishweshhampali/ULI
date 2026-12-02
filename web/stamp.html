@@ -69,9 +69,10 @@ const ERRORS = {
   not_full: 'The card is not full yet.',
   network: 'Not confirmed: no answer from the server.',
   server_error: 'Not confirmed: the server had a problem.',
+  in_progress: 'Not confirmed yet: the server is still working on it.',
 };
 // Errors where we can't know whether the server acted: retry with the same request ID.
-const UNSURE = ['network', 'server_error'];
+const UNSURE = ['network', 'server_error', 'in_progress'];
 
 let scanner = null;
 let current = null; // the scanned card ID or typed code

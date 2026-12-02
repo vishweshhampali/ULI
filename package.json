@@ -1,19 +1,22 @@
 {
   "name": "wallet-stamp-card",
   "private": true,
-  "description": "Open-source digital stamp card for Google Wallet. No app, no account, no personal data.",
+  "description": "Open-source digital stamp card for Google Wallet. No app, no customer account, no personal data.",
   "scripts": {
     "test": "vitest run",
     "test:e2e": "playwright test",
     "vendor": "node scripts/vendor.mjs",
     "push": "clasp push",
-    "grid": "node scripts/grid.mjs"
+    "grid": "node scripts/grid.mjs",
+    "worker:deploy": "wrangler deploy --config worker/wrangler.toml",
+    "worker:migrate": "wrangler d1 migrations apply stamp-card --remote --config worker/wrangler.toml"
   },
   "devDependencies": {
     "@google/clasp": "^3.4.1",
     "@playwright/test": "^1.65.1",
     "qr-scanner": "^1.4.2",
     "qrcode-generator": "^2.0.4",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.170.0"
   }
 }

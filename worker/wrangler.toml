@@ -1,0 +1,26 @@
+# Cloudflare Worker for the stamp card. Deploy: npm run worker:deploy
+# Secrets are set with `npx wrangler secret put NAME` and never stored here:
+#   SA_KEY_JSON      Google service-account key JSON (Wallet)
+#   SERVICE_SECRET   shared with the Apps Script exporter
+name = "stamp-card"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+ISSUER_ID = "3388000000023237736"
+PAGES_BASE = "https://vishweshhampali.github.io/ULI/web"
+ALLOWED_ORIGINS = "https://vishweshhampali.github.io"
+GOOGLE_CLIENT_ID = ""   # OAuth client ID for café sign-in (set after creating it)
+
+[[d1_databases]]
+binding = "DB"
+database_name = "stamp-card"
+database_id = "REPLACE_WITH_ID_FROM_wrangler_d1_create"
+migrations_dir = "migrations"
+
+[triggers]
+crons = ["17 * * * *"]   # hourly housekeeping
+
+[observability]
+enabled = false   # no request logs kept by Cloudflare beyond errors we print

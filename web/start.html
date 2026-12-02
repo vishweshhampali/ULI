@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Stamp cards for your café</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  input { text-transform: none; letter-spacing: normal; }
+  label { display: block; margin-top: .6rem; font-weight: 600; }
+  .card { background: #fff; border: 1px solid #e4d9d2; border-radius: .8rem; padding: 1rem; margin: 1rem 0; }
+  .card h2 { font-size: 1.15rem; margin: 0 0 .4rem; }
+  .card a { color: var(--brand); font-weight: 600; }
+  .links a { display: block; margin: .35rem 0; }
+  #staffQr svg { width: 70%; height: auto; display: block; margin: .5rem auto; }
+  .linkbox { word-break: break-all; font: .8rem ui-monospace, monospace; background: #f3ede9; padding: .6rem; border-radius: .4rem; }
+</style>
+</head>
+<body>
+<h1>Stamp cards for your café</h1>
+
+<section id="signin" class="hidden">
+  <p>Give your regulars a stamp card in Google Wallet. No app for you or them, and your customers never sign up.</p>
+  <ol class="muted">
+    <li>Sign in with your Google account.</li>
+    <li>Name your café and choose how many stamps earn a reward.</li>
+    <li>Print the counter QR code and open the staff link on the shop phone.</li>
+  </ol>
+  <a id="signinLink"><button class="big">Sign in with Google</button></a>
+  <p class="muted">We only learn your email address, so we can share your café's Google Sheet with you.</p>
+</section>
+
+<section id="home" class="hidden">
+  <p class="muted">Signed in as <strong id="email"></strong>. <a href="#" id="signout">Sign out</a></p>
+  <div id="msg" class="msg hidden"></div>
+
+  <div id="staffBox" class="card hidden">
+    <h2>Staff link for <span id="staffCafe"></span></h2>
+    <p><strong>Shown only once.</strong> Scan this with the shop phone (or open the link on it). That phone can then stamp cards.
+      Don't share it anywhere else.</p>
+    <div id="staffQr"></div>
+    <div id="staffLink" class="linkbox"></div>
+    <button id="copyStaff" class="secondary" type="button">Copy link</button>
+    <button id="doneStaff" type="button">I've opened it on the shop phone</button>
+  </div>
+
+  <div id="cafes"></div>
+
+  <form id="newCafe" class="card">
+    <h2 id="newTitle">Add your café</h2>
+    <label for="name">Café name (shown on the card)</label>
+    <input id="name" maxlength="60" required placeholder="Corner Café">
+    <label for="target">Stamps for a reward</label>
+    <input id="target" type="number" min="1" max="20" value="9" required>
+    <button type="submit">Create stamp card</button>
+  </form>
+</section>
+
+<template id="cafeTpl">
+  <div class="card">
+    <h2 class="cname"></h2>
+    <p class="muted ctarget"></p>
+    <div class="links">
+      <a class="counter" target="_blank">Counter QR poster (print this)</a>
+      <a class="sheet" target="_blank">Your Google Sheet</a>
+      <span class="muted nosheet">Your Google Sheet is being made. It appears in Google Drive (Shared with me) within an hour.</span>
+    </div>
+    <button class="secondary newlink" type="button">New staff link (stops the old one)</button>
+    <details>
+      <summary class="muted">Change name or reward</summary>
+      <form class="edit">
+        <label>Café name <input class="ename" maxlength="60" required></label>
+        <label>Stamps for a reward <input class="etarget" type="number" min="1" max="20" required></label>
+        <button type="submit">Save</button>
+      </form>
+    </details>
+  </div>
+</template>
+
+<script type="module">
+import { call } from './api.js';
+import { GOOGLE_CLIENT_ID } from './config.js';
+import qrcode from './vendor/qrcode.mjs';
+
+const $ = (id) => document.getElementById(id);
+const here = new URL('.', location.href).href;
+const ERRORS = {
+  signin: 'Your sign-in has expired. Please sign in again.',
+  bad_name: 'Please enter a café name of 2 to 60 characters.',
+  bad_target: 'Stamps for a reward must be between 1 and 20.',
+  too_many_cafes: 'You already have the most cafés one account can add.',
+  busy: 'Lots of sign-ups right now. Please try again in a while.',
+  not_yours: 'That café belongs to another account.',
+  wallet_error: 'Google Wallet did not answer. Please try again in a minute.',
+  network: 'No connection. Please try again.',
+};
+
+const rand = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+// ---------- sign-in: plain Google OAuth redirect, the ID token comes back in the URL fragment ----------
+const frag = new URLSearchParams(location.hash.slice(1));
+if (frag.get('id_token') && frag.get('state') && frag.get('state') === sessionStorage.getItem('oauthState')) {
+  sessionStorage.setItem('idToken', frag.get('id_token'));
+}
+if (location.hash) history.replaceState(null, '', location.pathname);
+
+const session = () => ({ idToken: sessionStorage.getItem('idToken'), nonce: sessionStorage.getItem('oauthNonce') });
+
+function showSignIn() {
+  sessionStorage.removeItem('idToken');
+  const state = rand(), nonce = rand();
+  sessionStorage.setItem('oauthState', state);
+  sessionStorage.setItem('oauthNonce', nonce);
+  const q = new URLSearchParams({
+    client_id: GOOGLE_CLIENT_ID,
+    redirect_uri: location.origin + location.pathname,
+    response_type: 'id_token',
+    scope: 'openid email',
+    prompt: 'select_account',
+    state, nonce,
+  });
+  $('signinLink').href = `https://accounts.google.com/o/oauth2/v2/auth?${q}`;
+  $('signin').classList.remove('hidden');
+  $('home').classList.add('hidden');
+}
+
+async function api(body) {
+  const res = await call({ ...body, ...session() });
+  if (res.error === 'signin') showSignIn();
+  return res;
+}
+
+function say(text, ok = false) {
+  $('msg').textContent = text;
+  $('msg').className = `msg ${ok ? 'ok' : 'bad'}`;
+}
+
+// ---------- staff link (shown once) ----------
+function showStaff(cafe, token) {
+  const link = `${here}stamp.html#c=${encodeURIComponent(cafe.id)}&k=${token}`;
+  $('staffCafe').textContent = cafe.name;
+  $('staffLink').textContent = link;
+  const qr = qrcode(0, 'M');
+  qr.addData(link);
+  qr.make();
+  $('staffQr').innerHTML = qr.createSvgTag({ cellSize: 6, margin: 3, scalable: true });
+  $('staffBox').classList.remove('hidden');
+  $('staffBox').scrollIntoView({ behavior: 'smooth' });
+}
+$('copyStaff').addEventListener('click', () => navigator.clipboard?.writeText($('staffLink').textContent));
+$('doneStaff').addEventListener('click', () => {
+  $('staffBox').classList.add('hidden');
+  $('staffLink').textContent = '';
+  $('staffQr').innerHTML = '';
+});
+
+// ---------- cafés ----------
+function render(cafes) {
+  const box = $('cafes');
+  box.innerHTML = '';
+  for (const c of cafes) {
+    const el = $('cafeTpl').content.firstElementChild.cloneNode(true);
+    el.querySelector('.cname').textContent = c.name;
+    el.querySelector('.ctarget').textContent = `${c.target} stamps for a reward`;
+    el.querySelector('.counter').href = `${here}counter.html?c=${encodeURIComponent(c.id)}`;
+    el.querySelector('.sheet').classList.toggle('hidden', !c.sheetUrl);
+    el.querySelector('.nosheet').classList.toggle('hidden', !!c.sheetUrl);
+    if (c.sheetUrl) el.querySelector('.sheet').href = c.sheetUrl;
+    el.querySelector('.newlink').addEventListener('click', async (e) => {
+      if (!confirm(`Make a new staff link for ${c.name}? The old link stops working on every phone.`)) return;
+      e.target.disabled = true;
+      const res = await api({ action: 'newstafflink', cafe: c.id });
+      e.target.disabled = false;
+      if (res.ok) showStaff(res.cafe, res.staffToken);
+      else say(ERRORS[res.error] || 'Something went wrong.');
+    });
+    el.querySelector('.ename').value = c.name;
+    el.querySelector('.etarget').value = c.target;
+    el.querySelector('.edit').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await api({ action: 'updatecafe', cafe: c.id, name: el.querySelector('.ename').value, target: Number(el.querySelector('.etarget').value) });
+      if (res.ok) { say('Saved. Cards show the change at their next stamp.', true); load(); }
+      else say(ERRORS[res.error] || 'Something went wrong.');
+    });
+    box.append(el);
+  }
+  $('newTitle').textContent = cafes.length ? 'Add another café' : 'Add your café';
+}
+
+async function load() {
+  const res = await api({ action: 'mycafes' });
+  if (!res.ok) { if (res.error !== 'signin') say(ERRORS[res.error] || 'Something went wrong.'); return; }
+  $('email').textContent = res.email;
+  $('signin').classList.add('hidden');
+  $('home').classList.remove('hidden');
+  render(res.cafes);
+}
+
+$('newCafe').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = e.submitter;
+  btn.disabled = true;
+  const res = await api({ action: 'signup', name: $('name').value, target: Number($('target').value) });
+  btn.disabled = false;
+  if (!res.ok) { say(ERRORS[res.error] || 'Something went wrong.'); return; }
+  say(`${res.cafe.name} is ready.`, true);
+  $('name').value = '';
+  await load();
+  showStaff(res.cafe, res.staffToken);
+});
+
+$('signout').addEventListener('click', (e) => { e.preventDefault(); showSignIn(); });
+
+if (session().idToken) load();
+else showSignIn();
+</script>
+</body>
+</html>

@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { API_URL } from '../../web/config.js';
+
+const isApi = (url) => url.href.startsWith(API_URL);
 
 const CARD = '7K3QW9XBDFGHJKMNPQRSTVWXYZ';
 const SHORT = '7K3Q-W9XB';
@@ -6,7 +9,7 @@ const SHORT = '7K3Q-W9XB';
 /** Mock the Apps Script API. `reply(body)` returns the JSON the server would send. */
 async function mockApi(page, reply) {
   const requests = [];
-  await page.route('https://script.google.com/**', async (route) => {
+  await page.route(isApi, async (route) => {
     const body = JSON.parse(route.request().postData() || '{}');
     requests.push(body);
     await route.fulfill({
@@ -108,7 +111,7 @@ test.describe('stamp page', () => {
   test('lost connection: retries quietly, then "Try again" resends the same request', async ({ page }) => {
     const sent = [];
     let online = false;
-    await page.route('https://script.google.com/**', async (route) => {
+    await page.route(isApi, async (route) => {
       sent.push(JSON.parse(route.request().postData()));
       if (!online) return route.abort();
       await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
@@ -177,4 +180,78 @@ test('counter page renders a QR code for the join link', async ({ page }) => {
   await page.goto('/counter.html?c=cafe-a');
   await expect(page.locator('#qr svg')).toBeVisible();
   await expect(page.locator('#url')).toHaveText('http://localhost:4173/join.html?c=cafe-a');
+});
+
+test.describe('café owner page', () => {
+  const signedIn = async (page) => {
+    await page.addInitScript(() => {
+      if (!sessionStorage.getItem('oauthState')) { sessionStorage.setItem('oauthState', 'st'); sessionStorage.setItem('oauthNonce', 'nn'); }
+    });
+  };
+
+  test('offers Google sign-in asking for the email only', async ({ page }) => {
+    await page.goto('/start.html');
+    const href = await page.locator('#signinLink').getAttribute('href');
+    const q = new URL(href).searchParams;
+    expect(href).toMatch(/^https:\/\/accounts\.google\.com\/o\/oauth2\/v2\/auth\?/);
+    expect(q.get('response_type')).toBe('id_token');
+    expect(q.get('scope')).toBe('openid email');
+    expect(q.get('redirect_uri')).toBe('http://localhost:4173/start.html');
+    expect(q.get('nonce')).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  test('ignores a token that did not come from our own sign-in request', async ({ page }) => {
+    const requests = await mockApi(page, () => ({ ok: true, email: 'x@y', cafes: [] }));
+    await page.goto('/start.html#id_token=FORGED&state=guess');
+    await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
+    expect(requests).toHaveLength(0);
+  });
+
+  test('sign up a café: shows the staff link once, as a QR code', async ({ page }) => {
+    await signedIn(page);
+    let cafes = [];
+    const requests = await mockApi(page, (b) => {
+      if (b.action === 'mycafes') return { ok: true, email: 'owner@example.com', cafes };
+      if (b.action === 'signup') {
+        cafes = [{ id: 'corner-cafe-ab12c', name: b.name, target: b.target, sheetUrl: null }];
+        return { ok: true, cafe: cafes[0], staffToken: 'TOKEN123' };
+      }
+      return { ok: false, error: 'unknown_action' };
+    });
+    await page.goto('/start.html#id_token=IDTOKEN&state=st');
+    await expect(page).toHaveURL(/\/start\.html$/);
+    await expect(page.getByText('owner@example.com')).toBeVisible();
+    expect(requests[0]).toEqual({ action: 'mycafes', idToken: 'IDTOKEN', nonce: 'nn' });
+
+    await page.getByLabel('Café name').fill('Corner Café');
+    await page.getByLabel('Stamps for a reward').fill('8');
+    await page.getByRole('button', { name: 'Create stamp card' }).click();
+    await expect(page.locator('#staffLink')).toHaveText('http://localhost:4173/stamp.html#c=corner-cafe-ab12c&k=TOKEN123');
+    await expect(page.locator('#staffQr svg')).toBeVisible();
+    expect(requests.find((r) => r.action === 'signup')).toMatchObject({ name: 'Corner Café', target: 8, idToken: 'IDTOKEN' });
+    await expect(page.getByRole('link', { name: 'Counter QR poster' })).toHaveAttribute('href', 'http://localhost:4173/counter.html?c=corner-cafe-ab12c');
+    await expect(page.getByText('Your Google Sheet is being made')).toBeVisible();
+
+    await page.getByRole('button', { name: "I've opened it on the shop phone" }).click();
+    await expect(page.locator('#staffBox')).toBeHidden();
+    await expect(page.locator('#staffLink')).toHaveText('');
+  });
+
+  test('an expired sign-in goes back to the sign-in button', async ({ page }) => {
+    await signedIn(page);
+    await mockApi(page, () => ({ ok: false, error: 'signin' }));
+    await page.goto('/start.html#id_token=OLD&state=st');
+    await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
+  });
+});
+
+test('the stamp page treats "in progress" as not confirmed and retries the same request', async ({ page }) => {
+  let n = 0;
+  const requests = await mockApi(page, () => (++n < 3 ? { ok: false, error: 'in_progress' } : { ok: true, card: card(3) }));
+  await page.goto('/stamp.html#c=cafe-a&k=S');
+  await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
+  await page.getByRole('button', { name: 'Use code' }).click();
+  await page.getByRole('button', { name: 'Confirm stamp' }).click();
+  await expect(page.locator('#resultMsg')).toHaveText('Stamped.', { timeout: 10_000 });
+  expect(new Set(requests.map((r) => r.req)).size).toBe(1);
 });

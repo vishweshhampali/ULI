@@ -1,0 +1,121 @@
+/**
+ * GoogleWalletProvider: the ONLY place that talks to Google Wallet.
+ *
+ * WalletProvider interface (any other wallet must implement the same):
+ *   setupCafe(cafe)                       create or update the café's pass class
+ *   createSaveLink(card, cafe) -> url     create the pass and return an "Add to Wallet" link
+ *   updateCount(card, cafe)               show the card's current count
+ *   markRedeemed(oldCard, newCard, cafe)  switch the pass over to the fresh card
+ *
+ * config: {issuerId, saKeyJson, logoUrl, gridBaseUrl, fetchFn?}
+ */
+import { importPrivateKey, signJwt } from './google.js';
+import { formatShortCode } from './core.js';
+
+const API = 'https://walletobjects.googleapis.com/walletobjects/v1';
+const SCOPE = 'https://www.googleapis.com/auth/wallet_object.issuer';
+
+// Kept per Worker instance; a new instance just fetches a new token.
+const tokenCache = new Map();
+
+export function GoogleWalletProvider(config) {
+  const sa = JSON.parse(config.saKeyJson);
+  const issuer = config.issuerId;
+  const fetchFn = config.fetchFn || fetch;
+  let keyPromise;
+  const key = () => (keyPromise ||= importPrivateKey(sa.private_key));
+
+  async function token() {
+    const hit = tokenCache.get(sa.client_email);
+    if (hit && hit.until > Date.now()) return hit.token;
+    const now = Math.floor(Date.now() / 1000);
+    const assertion = await signJwt({ iss: sa.client_email, scope: SCOPE, aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }, await key());
+    const res = await fetchFn('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
+    });
+    if (!res.ok) throw new Error(`wallet token ${res.status}`);
+    const tok = (await res.json()).access_token;
+    tokenCache.set(sa.client_email, { token: tok, until: Date.now() + 50 * 60 * 1000 });
+    return tok;
+  }
+
+  async function call(method, path, body) {
+    const res = await fetchFn(API + path, {
+      method,
+      headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { code: res.status, text: await res.text() };
+  }
+  const must = (r, what) => {
+    if (r.code < 200 || r.code >= 300) throw new Error(`${what} ${r.code} ${r.text.slice(0, 200)}`);
+    return r;
+  };
+
+  const classId = (cafe) => `${issuer}.cafe_${cafe.id.replace(/-/g, '_')}`;
+  const objectId = (card) => `${issuer}.${card.passId}`;
+  const points = (card, cafe) => ({ label: 'Stamps', balance: { string: `${card.count} / ${cafe.target}` } });
+  const barcode = (card) => ({ type: 'QR_CODE', value: card.cardId, alternateText: formatShortCode(card.cardId) });
+  // Stamp-grid picture for this count (scripts/grid.mjs, served by GitHub Pages).
+  const grid = (card, cafe) => {
+    if (!config.gridBaseUrl) return undefined;
+    const count = Math.min(card.count, cafe.target);
+    return {
+      sourceUri: { uri: `${config.gridBaseUrl}/${cafe.target}-${count}.png` },
+      contentDescription: { defaultValue: { language: 'en', value: `${count} of ${cafe.target} stamps` } },
+    };
+  };
+
+  return {
+    async setupCafe(cafe) {
+      const cls = {
+        id: classId(cafe),
+        issuerName: cafe.name,
+        programName: `${cafe.name} stamp card`,
+        programLogo: { sourceUri: { uri: config.logoUrl } },
+        hexBackgroundColor: '#5b3a29',
+        reviewStatus: 'UNDER_REVIEW',
+      };
+      let r = await call('POST', '/loyaltyClass', cls);
+      if (r.code === 409) r = await call('PUT', `/loyaltyClass/${encodeURIComponent(cls.id)}`, cls);
+      must(r, 'setupCafe');
+    },
+
+    async createSaveLink(card, cafe) {
+      must(await call('POST', '/loyaltyObject', {
+        id: objectId(card),
+        classId: classId(cafe),
+        state: 'ACTIVE',
+        loyaltyPoints: points(card, cafe),
+        heroImage: grid(card, cafe),
+        barcode: barcode(card),
+      }), 'createPass');
+      const jwt = await signJwt({
+        iss: sa.client_email,
+        aud: 'google',
+        typ: 'savetowallet',
+        origins: [],
+        payload: { loyaltyObjects: [{ id: objectId(card), classId: classId(cafe) }] },
+      }, await key());
+      return `https://pay.google.com/gp/v/save/${jwt}`;
+    },
+
+    // Plain PATCH with no notifyPreference: silent (confirmed in Phase 0).
+    async updateCount(card, cafe) {
+      must(await call('PATCH', `/loyaltyObject/${encodeURIComponent(objectId(card))}`, {
+        loyaltyPoints: points(card, cafe),
+        heroImage: grid(card, cafe),
+      }), 'updateCount');
+    },
+
+    async markRedeemed(oldCard, newCard, cafe) {
+      must(await call('PATCH', `/loyaltyObject/${encodeURIComponent(objectId(newCard))}`, {
+        loyaltyPoints: points(newCard, cafe),
+        heroImage: grid(newCard, cafe),
+        barcode: barcode(newCard),
+      }), 'markRedeemed');
+    },
+  };
+}

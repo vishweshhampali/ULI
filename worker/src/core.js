@@ -1,0 +1,322 @@
+/**
+ * Pure logic and request handlers. Everything with side effects comes in through `deps`,
+ * so this runs unchanged under Vitest.
+ *
+ * deps = {
+ *   store            D1Store (see store.js)
+ *   wallet           WalletProvider {setupCafe, createSaveLink, updateCount, markRedeemed}
+ *   now()            ms since epoch
+ *   newId()          26-char Crockford base32 (128 random bits)
+ *   newSecret()      32-char Crockford base32 (160 random bits)
+ *   sha256Hex(s)     async
+ *   verifyIdToken(token, nonce) async -> verified email (lowercase) | null   (Google sign-in)
+ *   config           {minStampIntervalMs, joinsPerMinute, alertJoinsPerHour, signupsPerHour, maxCafesPerOwner}
+ * }
+ */
+
+export const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+export const CARD_ID_LEN = 26;
+export const SHORT_LEN = 8;
+export const DEFAULT_TARGET = 9;
+export const CAFE_ID_RE = /^[a-z0-9-]{2,40}$/;
+const REQ_ID_RE = /^[A-Za-z0-9]{16,64}$/;
+const ALERT_QUIET_MS = 6 * 3600 * 1000;
+
+export const DEFAULT_CONFIG = {
+  minStampIntervalMs: 60 * 1000,
+  joinsPerMinute: 60,
+  alertJoinsPerHour: 100,
+  signupsPerHour: 30,
+  maxCafesPerOwner: 5,
+};
+
+// ---------- ids and codes ----------
+
+export function base32Encode(bytes) {
+  let out = '', value = 0, bits = 0;
+  for (const b of bytes) {
+    value = (value << 8) | (b & 255);
+    bits += 8;
+    while (bits >= 5) { out += CROCKFORD[(value >>> (bits - 5)) & 31]; bits -= 5; }
+    value &= (1 << bits) - 1;
+  }
+  if (bits > 0) out += CROCKFORD[(value << (5 - bits)) & 31];
+  return out;
+}
+
+export function normalizeCode(input) {
+  return String(input || '').toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+}
+
+/** Scanned card ID or typed short code -> {cardId} | {short} | null. */
+export function parseCardInput(input) {
+  const s = normalizeCode(input);
+  if (!/^[0-9A-HJKMNP-TV-Z]+$/.test(s)) return null;
+  if (s.length === CARD_ID_LEN) return { cardId: s };
+  if (s.length === SHORT_LEN) return { short: s };
+  return null;
+}
+
+export const formatShortCode = (cardId) => `${cardId.slice(0, 4)}-${cardId.slice(4, SHORT_LEN)}`;
+
+/** "Bean & Leaf Café" -> "bean-leaf-cafe" (ASCII, max 24 chars). */
+export function slugify(name) {
+  const s = String(name).normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24).replace(/-+$/, '');
+  return s.length >= 2 ? s : 'cafe';
+}
+
+export function decideStamp(card, cafeId, target, nowMs, minIntervalMs) {
+  if (!card) return { ok: false, error: 'not_found' };
+  if (card.cafeId !== cafeId) return { ok: false, error: 'wrong_cafe' };
+  if (card.redeemed) return { ok: false, error: 'redeemed' };
+  if (card.count >= target) return { ok: false, error: 'full' };
+  // last_stamp_at is also set when a card is created, so the guard applies only once stamped.
+  if (card.count > 0 && card.lastStampAt && nowMs - card.lastStampAt < minIntervalMs) return { ok: false, error: 'too_soon' };
+  return { ok: true, count: card.count + 1 };
+}
+
+export function decideRedeem(card, cafeId, target) {
+  if (!card) return { ok: false, error: 'not_found' };
+  if (card.cafeId !== cafeId) return { ok: false, error: 'wrong_cafe' };
+  if (card.redeemed) return { ok: false, error: 'redeemed' };
+  if (card.count < target) return { ok: false, error: 'not_full' };
+  return { ok: true };
+}
+
+const cardView = (card, cafe) => ({
+  shortCode: formatShortCode(card.cardId),
+  count: card.count,
+  target: cafe.target,
+  full: card.count >= cafe.target,
+});
+
+function safeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+// ---------- entry point ----------
+
+export async function handleRequest(body, deps) {
+  body = body && typeof body === 'object' ? body : {};
+  const cfg = { ...DEFAULT_CONFIG, ...deps.config };
+  const d = { ...deps, config: cfg };
+  switch (body.action) {
+    case 'join': return join(body, d);
+    case 'stamp': return stamp(body, d);
+    case 'redeem': return redeem(body, d);
+    case 'signup': return signup(body, d);
+    case 'mycafes': return myCafes(body, d);
+    case 'updatecafe': return updateCafe(body, d);
+    case 'newstafflink': return newStaffLink(body, d);
+    default: return { ok: false, error: 'unknown_action' };
+  }
+}
+
+async function alert(deps, kind, subject, body) {
+  try { await deps.store.addAlert(kind, subject, body, deps.now(), ALERT_QUIET_MS); } catch { /* never fail a request over an alert */ }
+}
+
+async function walletCall(deps, name, fn) {
+  try {
+    await fn();
+    return true;
+  } catch (e) {
+    await alert(deps, 'wallet', 'Google Wallet calls are failing',
+      `A call to Google Wallet (${name}) failed:\n${String(e?.message || e).slice(0, 300)}\n\n` +
+      'Stamps are still saved; passes catch up on the next stamp once Wallet works again.');
+    return false;
+  }
+}
+
+// ---------- customers ----------
+
+async function join(body, deps) {
+  const cafe = await deps.store.getCafe(String(body.cafe || ''));
+  if (!cafe) return { ok: false, error: 'unknown_cafe' };
+  const now = deps.now();
+  const perMinute = await deps.store.bump(`join:${cafe.id}:${Math.floor(now / 60000)}`, now + 120000);
+  const perHour = await deps.store.bump(`joinh:${cafe.id}:${Math.floor(now / 3600000)}`, now + 7200000);
+  if (perMinute > deps.config.joinsPerMinute) {
+    await alert(deps, `limit:${cafe.id}`, `Join limit hit at ${cafe.id}`,
+      `More than ${deps.config.joinsPerMinute} new cards were requested for "${cafe.id}" within one minute. Extra requests are refused.`);
+    return { ok: false, error: 'busy' };
+  }
+  if (perHour === deps.config.alertJoinsPerHour) {
+    await alert(deps, `hour:${cafe.id}`, `Unusual number of new cards at ${cafe.id}`,
+      `${perHour} new cards were created for "${cafe.id}" within one hour. A normal café sees a handful.`);
+  }
+  const card = { cardId: deps.newId(), cafeId: cafe.id, passId: deps.newId(), count: 0, redeemed: false, lastStampAt: now };
+  await deps.store.insertCard(card);
+  let link;
+  const ok = await walletCall(deps, 'createSaveLink', async () => { link = await deps.wallet.createSaveLink(card, cafe); });
+  if (!ok) {
+    await deps.store.deleteCard(card.cardId);
+    return { ok: false, error: 'wallet_error' };
+  }
+  return { ok: true, link };
+}
+
+// ---------- staff ----------
+
+async function authCafe(body, deps) {
+  const cafe = await deps.store.getCafe(String(body.cafe || ''));
+  const token = String(body.token || '');
+  if (!cafe || !token || !safeEqual(await deps.sha256Hex(token), cafe.secretHash)) return null;
+  return cafe;
+}
+
+async function findCard(parsed, cafe, store) {
+  if (parsed.cardId) return { card: await store.getCard(parsed.cardId) };
+  const matches = await store.findByShort(cafe.id, parsed.short);
+  if (matches.length > 1) return { error: 'ambiguous' };
+  return { card: matches[0] || null };
+}
+
+/**
+ * Runs `work` at most once per request ID. A repeat gets the first answer; a repeat that
+ * arrives while the first is still running is told to retry ('in_progress').
+ */
+async function once(body, cafe, deps, work) {
+  const key = REQ_ID_RE.test(String(body.req || '')) ? `${body.action}:${cafe.id}:${body.req}` : null;
+  if (!key) return work();
+  const claim = await deps.store.claimRequest(key, deps.now());
+  if (claim.state === 'done') return claim.answer;
+  if (claim.state === 'running') return { ok: false, error: 'in_progress' };
+  try {
+    const answer = await work();
+    await deps.store.finishRequest(key, answer);
+    return answer;
+  } catch (e) {
+    await deps.store.dropRequest(key);
+    throw e;
+  }
+}
+
+async function stamp(body, deps) {
+  const cafe = await authCafe(body, deps);
+  if (!cafe) return { ok: false, error: 'unauthorised' };
+  const parsed = parseCardInput(body.card);
+  if (!parsed) return { ok: false, error: 'bad_code' };
+
+  return once(body, cafe, deps, async () => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const found = await findCard(parsed, cafe, deps.store);
+      if (found.error) return { ok: false, error: found.error };
+      const card = found.card;
+      const now = deps.now();
+      const d = decideStamp(card, cafe.id, cafe.target, now, deps.config.minStampIntervalMs);
+      if (!d.ok) return d.error === 'full' ? { ok: false, error: 'full', card: cardView(card, cafe) } : d;
+      if (!(await deps.store.stampIf(card, d.count, now))) continue; // changed under us: read again
+      const updated = { ...card, count: d.count, lastStampAt: now };
+      const synced = await walletCall(deps, 'updateCount', () => deps.wallet.updateCount(updated, cafe));
+      return { ok: true, card: cardView(updated, cafe), walletSynced: synced };
+    }
+    return { ok: false, error: 'in_progress' };
+  });
+}
+
+async function redeem(body, deps) {
+  const cafe = await authCafe(body, deps);
+  if (!cafe) return { ok: false, error: 'unauthorised' };
+  const parsed = parseCardInput(body.card);
+  if (!parsed) return { ok: false, error: 'bad_code' };
+
+  return once(body, cafe, deps, async () => {
+    const found = await findCard(parsed, cafe, deps.store);
+    if (found.error) return { ok: false, error: found.error };
+    const old = found.card;
+    const d = decideRedeem(old, cafe.id, cafe.target);
+    if (!d.ok) return d;
+    // Same wallet pass, new card ID and barcode: an old screenshot is refused from now on.
+    const fresh = { cardId: deps.newId(), cafeId: cafe.id, passId: old.passId, count: 0, redeemed: false, lastStampAt: deps.now() };
+    if (!(await deps.store.redeemSwap(old, fresh, cafe.target))) return { ok: false, error: 'redeemed' };
+    const synced = await walletCall(deps, 'markRedeemed', () => deps.wallet.markRedeemed({ ...old, redeemed: true }, fresh, cafe));
+    return { ok: true, card: cardView(fresh, cafe), walletSynced: synced };
+  });
+}
+
+// ---------- café owners (Google sign-in) ----------
+
+async function owner(body, deps) {
+  return deps.verifyIdToken(String(body.idToken || ''), String(body.nonce || ''));
+}
+
+const ownerView = (c) => ({
+  id: c.id, name: c.name, target: c.target,
+  sheetUrl: c.sheetId ? `https://docs.google.com/spreadsheets/d/${c.sheetId}` : null,
+});
+
+function cleanName(name) {
+  const s = String(name || '').replace(/\s+/g, ' ').trim();
+  return s.length >= 2 && s.length <= 60 ? s : null;
+}
+function cleanTarget(t) {
+  const n = Number(t);
+  return Number.isInteger(n) && n >= 1 && n <= 20 ? n : null;
+}
+
+async function signup(body, deps) {
+  const email = await owner(body, deps);
+  if (!email) return { ok: false, error: 'signin' };
+  const name = cleanName(body.name);
+  const target = cleanTarget(body.target ?? DEFAULT_TARGET);
+  if (!name) return { ok: false, error: 'bad_name' };
+  if (!target) return { ok: false, error: 'bad_target' };
+
+  const now = deps.now();
+  if ((await deps.store.cafesByOwner(email)).length >= deps.config.maxCafesPerOwner) return { ok: false, error: 'too_many_cafes' };
+  const perHour = await deps.store.bump(`signup:${Math.floor(now / 3600000)}`, now + 7200000);
+  if (perHour > deps.config.signupsPerHour) {
+    await alert(deps, 'signups', 'Sign-up limit hit',
+      `More than ${deps.config.signupsPerHour} cafés signed up within one hour. Extra sign-ups are refused for now.`);
+    return { ok: false, error: 'busy' };
+  }
+
+  const id = `${slugify(name)}-${deps.newId().slice(0, 5).toLowerCase()}`;
+  const secret = deps.newSecret();
+  const cafe = { id, name, target, secretHash: await deps.sha256Hex(secret), ownerEmail: email, createdAt: now };
+  const ok = await walletCall(deps, 'setupCafe', () => deps.wallet.setupCafe(cafe));
+  if (!ok) return { ok: false, error: 'wallet_error' };
+  await deps.store.insertCafe(cafe);
+  return { ok: true, cafe: ownerView(cafe), staffToken: secret };
+}
+
+async function ownedCafe(body, deps) {
+  const email = await owner(body, deps);
+  if (!email) return { error: 'signin' };
+  const cafe = await deps.store.getCafe(String(body.cafe || ''));
+  if (!cafe || cafe.ownerEmail !== email) return { error: 'not_yours' };
+  return { cafe };
+}
+
+async function myCafes(body, deps) {
+  const email = await owner(body, deps);
+  if (!email) return { ok: false, error: 'signin' };
+  return { ok: true, email, cafes: (await deps.store.cafesByOwner(email)).map(ownerView) };
+}
+
+async function updateCafe(body, deps) {
+  const { cafe, error } = await ownedCafe(body, deps);
+  if (error) return { ok: false, error };
+  const name = body.name === undefined ? cafe.name : cleanName(body.name);
+  const target = body.target === undefined ? cafe.target : cleanTarget(body.target);
+  if (!name) return { ok: false, error: 'bad_name' };
+  if (!target) return { ok: false, error: 'bad_target' };
+  const next = { ...cafe, name, target };
+  const ok = await walletCall(deps, 'setupCafe', () => deps.wallet.setupCafe(next));
+  if (!ok) return { ok: false, error: 'wallet_error' };
+  await deps.store.updateCafe(cafe.id, { name, target });
+  return { ok: true, cafe: ownerView(next) };
+}
+
+async function newStaffLink(body, deps) {
+  const { cafe, error } = await ownedCafe(body, deps);
+  if (error) return { ok: false, error };
+  const secret = deps.newSecret();
+  await deps.store.updateCafe(cafe.id, { secretHash: await deps.sha256Hex(secret) });
+  return { ok: true, cafe: ownerView(cafe), staffToken: secret };
+}

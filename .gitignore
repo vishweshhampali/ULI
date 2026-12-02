@@ -11,3 +11,8 @@ node_modules/
 playwright-report/
 test-results/
 .playwright/
+
+# Cloudflare
+.wrangler/
+.wrangler-build/
+worker/.dev.vars

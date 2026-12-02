@@ -1,0 +1,120 @@
+/**
+ * D1 store. All SQL lives here. Every write that must not race is a single guarded
+ * statement (or one batch, which D1 runs as a transaction), so no locks are needed.
+ */
+
+const toCard = (r) => r && ({
+  cardId: r.card_id,
+  cafeId: r.cafe_id,
+  passId: r.pass_id,
+  count: r.count,
+  redeemed: !!r.redeemed,
+  lastStampAt: r.last_stamp_at,
+});
+
+const toCafe = (r) => r && ({
+  id: r.id,
+  name: r.name,
+  target: r.target,
+  secretHash: r.secret_hash,
+  ownerEmail: r.owner_email,
+  sheetId: r.sheet_id,
+  createdAt: r.created_at,
+});
+
+export function D1Store(db) {
+  const one = (sql, ...args) => db.prepare(sql).bind(...args).first();
+  const all = async (sql, ...args) => (await db.prepare(sql).bind(...args).all()).results;
+  const run = (sql, ...args) => db.prepare(sql).bind(...args).run();
+
+  return {
+    // ---------- cafés ----------
+    getCafe: async (id) => toCafe(await one('SELECT * FROM cafes WHERE id = ?', id)),
+    allCafes: async () => (await all('SELECT * FROM cafes ORDER BY created_at')).map(toCafe),
+    cafesByOwner: async (email) => (await all('SELECT * FROM cafes WHERE owner_email = ? ORDER BY created_at', email)).map(toCafe),
+    insertCafe: (c) => run(
+      'INSERT INTO cafes (id, name, target, secret_hash, owner_email, sheet_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      c.id, c.name, c.target, c.secretHash, c.ownerEmail ?? null, c.sheetId ?? null, c.createdAt),
+    updateCafe: (id, f) => run(
+      'UPDATE cafes SET name = COALESCE(?, name), target = COALESCE(?, target), secret_hash = COALESCE(?, secret_hash), sheet_id = COALESCE(?, sheet_id) WHERE id = ?',
+      f.name ?? null, f.target ?? null, f.secretHash ?? null, f.sheetId ?? null, id),
+
+    // ---------- cards ----------
+    getCard: async (cardId) => toCard(await one('SELECT * FROM cards WHERE card_id = ?', cardId)),
+    findByShort: async (cafeId, short) => (await all(
+      'SELECT * FROM cards WHERE cafe_id = ? AND substr(card_id, 1, 8) = ? AND redeemed = 0', cafeId, short)).map(toCard),
+    cardsOfCafe: async (cafeId) => (await all('SELECT * FROM cards WHERE cafe_id = ? ORDER BY last_stamp_at DESC', cafeId)).map(toCard),
+    insertCard: (c) => run(
+      'INSERT INTO cards (card_id, cafe_id, pass_id, count, redeemed, last_stamp_at) VALUES (?, ?, ?, ?, ?, ?)',
+      c.cardId, c.cafeId, c.passId, c.count, c.redeemed ? 1 : 0, c.lastStampAt),
+    deleteCard: (cardId) => run('DELETE FROM cards WHERE card_id = ?', cardId),
+    removePass: async (passId) => (await run('DELETE FROM cards WHERE pass_id = ?', passId)).meta.changes,
+
+    /** Adds a stamp only if nobody changed the card since it was read. Returns true if it did. */
+    stampIf: async (card, newCount, now) => (await run(
+      'UPDATE cards SET count = ?, last_stamp_at = ? WHERE card_id = ? AND count = ? AND redeemed = 0',
+      newCount, now, card.cardId, card.count)).meta.changes === 1,
+
+    /** Marks a full card redeemed and adds the fresh card, all or nothing. Returns true if it did. */
+    redeemSwap: async (old, fresh, target) => {
+      const [ins] = await db.batch([
+        db.prepare(`INSERT INTO cards (card_id, cafe_id, pass_id, count, redeemed, last_stamp_at)
+                    SELECT ?, cafe_id, pass_id, 0, 0, ? FROM cards WHERE card_id = ? AND redeemed = 0 AND count >= ?`)
+          .bind(fresh.cardId, fresh.lastStampAt, old.cardId, target),
+        db.prepare('UPDATE cards SET redeemed = 1 WHERE card_id = ? AND redeemed = 0 AND EXISTS (SELECT 1 FROM cards WHERE card_id = ?)')
+          .bind(old.cardId, fresh.cardId),
+      ]);
+      return ins.meta.changes === 1;
+    },
+
+    // ---------- safe retries ----------
+    /** Claims a request ID. Returns {state:'new'} | {state:'running'} | {state:'done', answer}. */
+    claimRequest: async (key, now) => {
+      const res = await run('INSERT INTO requests (key, answer, created_at) VALUES (?, NULL, ?) ON CONFLICT(key) DO NOTHING', key, now);
+      if (res.meta.changes === 1) return { state: 'new' };
+      const row = await one('SELECT answer FROM requests WHERE key = ?', key);
+      return row && row.answer ? { state: 'done', answer: JSON.parse(row.answer) } : { state: 'running' };
+    },
+    finishRequest: (key, answer) => run('UPDATE requests SET answer = ? WHERE key = ?', JSON.stringify(answer), key),
+    dropRequest: (key) => run('DELETE FROM requests WHERE key = ? AND answer IS NULL', key),
+
+    // ---------- counters and alerts ----------
+    bump: async (key, expiresAt) => (await one(
+      `INSERT INTO counters (key, n, expires_at) VALUES (?, 1, ?)
+       ON CONFLICT(key) DO UPDATE SET n = n + 1 RETURNING n`, key, expiresAt)).n,
+    /** Queues an alert unless one of the same kind was queued within `quietMs`. */
+    addAlert: async (kind, subject, body, now, quietMs) => {
+      const recent = await one('SELECT 1 AS x FROM alerts WHERE kind = ? AND created_at > ?', kind, now - quietMs);
+      if (recent) return false;
+      await run('INSERT INTO alerts (kind, subject, body, created_at) VALUES (?, ?, ?, ?)', kind, subject, body, now);
+      return true;
+    },
+    pendingAlerts: () => all('SELECT id, kind, subject, body, created_at FROM alerts WHERE sent_at IS NULL ORDER BY id'),
+    markAlertsSent: async (ids, now) => {
+      for (const id of ids) await run('UPDATE alerts SET sent_at = ? WHERE id = ?', now, id);
+    },
+
+    // ---------- housekeeping (hourly) ----------
+    cleanup: async (now) => {
+      await run('DELETE FROM requests WHERE created_at < ?', now - 10 * 60 * 1000);
+      await run('DELETE FROM counters WHERE expires_at < ?', now);
+      await run('DELETE FROM alerts WHERE sent_at IS NOT NULL AND sent_at < ?', now - 30 * 24 * 3600 * 1000);
+    },
+
+    // ---------- one-time import from the Apps Script Sheet ----------
+    importAll: async (cafes, cards) => {
+      let added = 0;
+      for (const c of cafes) {
+        added += (await run(`INSERT INTO cafes (id, name, target, secret_hash, owner_email, sheet_id, created_at)
+          VALUES (?, ?, ?, ?, ?, NULL, ?) ON CONFLICT(id) DO NOTHING`,
+        c.id, c.name, c.target, c.secretHash, c.ownerEmail ?? null, c.createdAt)).meta.changes;
+      }
+      for (const k of cards) {
+        added += (await run(`INSERT INTO cards (card_id, cafe_id, pass_id, count, redeemed, last_stamp_at)
+          VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(card_id) DO NOTHING`,
+        k.cardId, k.cafeId, k.passId, k.count, k.redeemed ? 1 : 0, k.lastStampAt)).meta.changes;
+      }
+      return added;
+    },
+  };
+}

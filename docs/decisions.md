@@ -94,3 +94,41 @@ Defaults confirmed by the human: stamp target 9 (per café), 60-second double-st
   At most one email per kind every 6 hours. Counters live in CacheService and hold only numbers per
   café, no caller data. Alerts go to the operator only; customers still get no messages of any kind.
   Needs two new scopes: `script.send_mail` and `userinfo.email` (to find the owner's address).
+
+## 2026-12-02: Cloudflare Worker backend and self-serve café sign-up (human's choices)
+
+The human chose to turn this into a hosted service that cafés sign up to themselves, and chose
+Cloudflare Workers + D1 for the live backend.
+
+- **This changes the brief's stack.** Live traffic (join, stamp, redeem, sign-up) moves from Apps
+  Script + Sheet to a Cloudflare Worker with a D1 (SQLite) database. Reasons: no cold start at the
+  counter, a free tier far above Apps Script's ~20k outside calls a day, and a real database. GitHub
+  Pages still serves the pages. `wrangler` is added as a dev dependency to deploy; the Worker itself
+  has no dependencies (WebCrypto for signing).
+- **The brief's "no café-side app / no sign-up" rules were for customers.** The human asked for a café
+  owner page (`start.html`) with Google sign-in. Customers still never sign in or give anything.
+- **Café owner email is stored** (`cafes.owner_email`): business contact data, needed to share the
+  café's Sheet and to let the owner sign in. Never any customer data.
+- **Sign-in is a plain Google OAuth redirect** (`response_type=id_token`, scope `openid email`) with a
+  state and nonce. No Google script on our pages, no Drive or Gmail access, so Google's consent review
+  stays light. The Worker checks the token's signature against Google's published keys, the audience,
+  expiry, nonce and that the email is verified.
+- **Sheets are owned by the service and shared read-only** with the café owner, refreshed once a day
+  (human's choice). The Sheet is a copy, not the database. It shows short codes, a short customer
+  reference (first 6 characters of the pass ID), counts, rewards and last stamp dates: never full card
+  IDs, which are what a QR code carries.
+- **Apps Script becomes the exporter**, running hourly as the owner's account: emails alerts, creates
+  and shares new cafés' Sheets, refreshes all Sheets at `EXPORT_HOUR_UTC`. Google no longer lets
+  service accounts own files in a normal Drive, so a script running as the owner is the simplest way.
+- **Alerts are queued in D1** by the Worker (at most one per kind per 6 hours) and emailed by the
+  exporter, so the Worker needs no email service.
+- **Races without locks:** a stamp is one guarded `UPDATE … WHERE count = <count read>`, retried if it
+  lost a race; a redeem is one D1 batch (a transaction) that inserts the fresh card only if the old one
+  is still unredeemed and full, then marks it redeemed. Safe-retry request IDs live in a D1 table for
+  10 minutes; a repeat that arrives while the first is still running gets `in_progress`, which the
+  stamp page retries.
+- **Limits:** 60 joins per café per minute (alert at 100 per hour), 30 café sign-ups per hour across
+  the service, 5 cafés per owner account.
+- **Migration:** `migrateToWorker()` copies cafés (with staff secret hashes, so staff links keep
+  working) and every card (so existing passes keep working) into D1. Class and object IDs are
+  unchanged. The old Apps Script live code stays until the switch-over is confirmed, then is removed.

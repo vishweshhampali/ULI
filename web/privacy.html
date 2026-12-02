@@ -41,7 +41,9 @@ A row on its own can't be linked to you. If you want your card removed, show its
 <h2>Other services involved</h2>
 <ul>
   <li><strong>Google Wallet</strong> stores the pass on your phone. Google's own privacy policy covers your Wallet.</li>
-  <li><strong>Google Apps Script</strong> runs the stamp card and stores the rows in a Google Sheet owned by whoever runs this service.</li>
+  <li><strong>Cloudflare</strong> runs the stamp card service and stores the card rows in its database (Cloudflare D1).</li>
+  <li><strong>Google Sheets</strong>: once a day, a copy of the café's card rows (short codes and counts only) is put in a
+    Google Sheet that the café can view.</li>
   <li><strong>GitHub Pages</strong> serves these web pages. Like any web host, it may keep standard access logs.</li>
 </ul>
 
