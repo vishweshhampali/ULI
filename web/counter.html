@@ -3,25 +3,41 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Counter QR code</title>
+<title>Counter poster</title>
 <link rel="stylesheet" href="style.css">
 <style>
-  #qr svg { width: 100%; height: auto; display: block; }
-  .poster { text-align: center; }
-  @media print { .no-print { display: none; } body { max-width: none; background: #fff; } }
+  body { max-width: 34rem; }
+  .poster { text-align: center; border: 6px solid var(--brand); border-radius: 1.5rem; padding: 1.5rem 1.2rem; background: #fff; }
+  .poster h1 { font-size: 2rem; margin: .5rem 0 .2rem; }
+  .poster .offer { font-size: 1.4rem; }
+  #qr svg { width: 80%; height: auto; display: block; margin: .5rem auto; }
+  .poster .small { font-size: 1.05rem; margin: .2rem 0; }
+  .wallet { display: inline-block; margin-top: .5rem; padding: .35rem .8rem; border-radius: 2rem; background: var(--brand); color: var(--brand-ink); font-weight: 600; }
+  @media print {
+    .no-print { display: none; }
+    body { max-width: none; background: #fff; padding: 0; }
+    .poster { border-width: 10px; min-height: 95vh; display: flex; flex-direction: column; justify-content: center; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
 </style>
 </head>
 <body>
 <div class="poster">
-  <h1>Collect stamps in Google Wallet</h1>
+  <div class="brandhead"><div id="logo" class="initial">☕</div></div>
+  <h1 id="name">Collect stamps</h1>
+  <p id="offer" class="offer"></p>
   <div id="qr"></div>
-  <p>Scan with your phone camera. No app, no sign-up.</p>
+  <p class="small"><strong>Scan with your phone camera</strong></p>
+  <p class="small">No app. No sign-up. Nothing personal asked.</p>
+  <span class="wallet">Add to Google Wallet</span>
 </div>
 <p class="no-print muted">Link: <span id="url"></span></p>
 <button class="no-print" onclick="print()">Print</button>
 
 <script type="module">
 import qrcode from './vendor/qrcode.mjs';
+import { call } from './api.js';
+import { applyTheme } from './brand.js';
 
 const cafe = new URLSearchParams(location.search).get('c') || '';
 const joinUrl = new URL(`join.html?c=${encodeURIComponent(cafe)}`, location.href).href;
@@ -30,7 +46,30 @@ document.getElementById('url').textContent = joinUrl;
 const qr = qrcode(0, 'M');
 qr.addData(joinUrl);
 qr.make();
-document.getElementById('qr').innerHTML = qr.createSvgTag({ cellSize: 8, margin: 4, scalable: true });
+document.getElementById('qr').innerHTML = qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true });
+
+// Café name, logo, colour and reward. The QR code works without them.
+call({ action: 'cafeinfo', cafe }).then((res) => {
+  if (!res.ok) return;
+  const c = res.cafe;
+  applyTheme(c.color);
+  document.title = `${c.name} poster`;
+  document.getElementById('name').textContent = c.name;
+  const offer = document.getElementById('offer');
+  offer.textContent = `Collect ${c.target} stamps, get `;
+  const b = document.createElement('b');
+  b.textContent = c.reward;
+  offer.append(b, '.');
+  const logo = document.getElementById('logo');
+  if (c.logoUrl) {
+    const img = document.createElement('img');
+    img.src = c.logoUrl;
+    img.alt = c.name;
+    logo.replaceWith(img);
+  } else {
+    logo.textContent = c.name.trim().charAt(0).toUpperCase();
+  }
+});
 </script>
 </body>
 </html>

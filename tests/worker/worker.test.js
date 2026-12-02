@@ -31,7 +31,7 @@ function setup() {
     now: () => clock.t,
     verifyIdToken: async (token, nonce) => (token.startsWith('good:') && nonce === NONCE ? token.slice(5) : null),
   };
-  const deps = makeDeps(env, overrides);
+  const deps = makeDeps(env, overrides, 'https://w.example');
   const call = (body) => handleRequest(body, deps);
   const tick = (ms) => { clock.t += ms; };
 
@@ -75,7 +75,7 @@ describe('café sign-up and management', () => {
   it('creates a café with a staff token that works, and sets up its pass class', async () => {
     const r = await s.signup('Corner Café', 3);
     expect(r.ok).toBe(true);
-    expect(r.cafe).toEqual({ id: expect.any(String), name: 'Corner Café', target: 3 });
+    expect(r.cafe).toEqual({ id: expect.any(String), name: 'Corner Café', target: 3, reward: 'A free treat', color: '#5b3a29', logoUrl: null });
     expect(r.cafe.id).toMatch(/^corner-cafe-[0-9a-z]{5}$/);
     expect(r.staffToken).toMatch(/^[0-9A-Z]{32}$/);
     const [row] = rows(s, 'SELECT * FROM cafes');
@@ -122,6 +122,64 @@ describe('café sign-up and management', () => {
     expect(n.staffToken).not.toBe(r.staffToken);
     expect(await r.staff(cardId)).toEqual({ ok: false, error: 'unauthorised' });
     expect(await s.call({ action: 'stamp', cafe: r.cafe.id, token: n.staffToken, card: cardId })).toMatchObject({ ok: true });
+  });
+});
+
+// A real 1x1 PNG.
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+describe('café branding', () => {
+  let s;
+  beforeEach(() => { s = setup(); });
+  const signupWith = (extra) => s.call({ action: 'signup', idToken: idToken(OWNER), nonce: NONCE, name: 'Bean Bar', target: 8, ...extra });
+
+  it('saves reward, colour and logo, and puts them on the pass design', async () => {
+    const r = await signupWith({ reward: 'Free coffee', color: '#1E6B52', logo: PNG });
+    expect(r.cafe).toMatchObject({ reward: 'Free coffee', color: '#1e6b52', logoUrl: `https://w.example/logo/${r.cafe.id}.png?v=1` });
+    const [, cafeArg] = s.wallet.calls.find((c) => c[0] === 'setupCafe');
+    expect(cafeArg).toMatchObject({ reward: 'Free coffee', color: '#1e6b52', logoUrl: r.cafe.logoUrl });
+
+    const res = await s.http(`/logo/${r.cafe.id}.png`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toBe('image/png');
+    expect(Buffer.from(await res.arrayBuffer()).toString('base64')).toBe(PNG);
+    expect((await s.http('/logo/nobody.png')).status).toBe(404);
+  });
+
+  it('rejects bad branding', async () => {
+    expect((await signupWith({ reward: 'x' })).error).toBe('bad_reward');
+    expect((await signupWith({ color: 'red' })).error).toBe('bad_color');
+    expect((await signupWith({ logo: btoa('GIF89a not allowed') })).error).toBe('bad_logo');
+    expect((await signupWith({ logo: 'not base64!!' })).error).toBe('bad_logo');
+    expect(rows(s, 'SELECT * FROM cafes')).toHaveLength(0);
+  });
+
+  it('a Wallet failure at sign-up leaves no half-made café', async () => {
+    s.wallet.fail = true;
+    expect((await signupWith({})).error).toBe('wallet_error');
+    expect(rows(s, 'SELECT * FROM cafes')).toHaveLength(0);
+  });
+
+  it('changing the logo gives it a new link; other fields stay', async () => {
+    const r = await signupWith({ reward: 'Free coffee', logo: PNG });
+    const up = await s.call({ action: 'updatecafe', idToken: idToken(OWNER), nonce: NONCE, cafe: r.cafe.id, logo: PNG, color: '#000000' });
+    expect(up).toMatchObject({ ok: true, walletSynced: true, cafe: { reward: 'Free coffee', color: '#000000', logoUrl: expect.stringMatching(/\?v=2$/) } });
+  });
+
+  it('the public café info shows branding and nothing about the owner', async () => {
+    const r = await signupWith({ reward: 'Free coffee' });
+    const info = await s.call({ action: 'cafeinfo', cafe: r.cafe.id });
+    expect(info).toEqual({ ok: true, cafe: { id: r.cafe.id, name: 'Bean Bar', target: 8, reward: 'Free coffee', color: '#5b3a29', logoUrl: null } });
+    expect(JSON.stringify(info)).not.toContain(OWNER);
+    expect(await s.call({ action: 'cafeinfo', cafe: 'nope' })).toEqual({ ok: false, error: 'unknown_cafe' });
+  });
+
+  it('stamps send the branded café to the pass', async () => {
+    const r = await signupWith({ reward: 'Free coffee', color: '#112233' });
+    const { cardId } = await s.join(r.cafe.id);
+    await s.call({ action: 'stamp', cafe: r.cafe.id, token: r.staffToken, card: cardId });
+    const [, , cafeArg] = s.wallet.calls.at(-1);
+    expect(cafeArg).toMatchObject({ reward: 'Free coffee', color: '#112233' });
   });
 });
 
@@ -361,7 +419,11 @@ describe('GoogleWalletProvider', () => {
       issuerId: '338', saKeyJson: JSON.stringify({ client_email: `sa${Math.random()}@x`, private_key: PEM }),
       logoUrl: 'https://p/logo.png', gridBaseUrl: 'https://p/assets/grid', fetchFn,
     });
-    const cafe = { id: 'corner-cafe', name: 'Corner', target: 3 };
+    const cafe = { id: 'corner-cafe', name: 'Corner', target: 3, reward: 'Free coffee', color: '#112233', logoUrl: 'https://w/logo/corner-cafe.png?v=1' };
+    await w.setupCafe(cafe);
+    const cls = sent.find((x) => x.url.endsWith('/loyaltyClass')).body;
+    expect(cls).toMatchObject({ hexBackgroundColor: '#112233', programLogo: { sourceUri: { uri: cafe.logoUrl } },
+      textModulesData: [{ id: 'reward', header: 'Reward', body: 'Collect 3 stamps, get Free coffee.' }] });
     const card = { cardId: 'ABCDEFGHJKMNPQRSTVWXYZ0123', passId: 'PASS', count: 0 };
     const link = await w.createSaveLink(card, cafe);
     const [h, p, sig] = link.split('/save/')[1].split('.');
@@ -375,6 +437,7 @@ describe('GoogleWalletProvider', () => {
     expect(patch.method).toBe('PATCH');
     expect(patch.body).toEqual({
       loyaltyPoints: { label: 'Stamps', balance: { string: '2 / 3' } },
+      secondaryLoyaltyPoints: { label: 'Reward', balance: { string: 'Free coffee' } },
       heroImage: { sourceUri: { uri: 'https://p/assets/grid/3-2.png' }, contentDescription: { defaultValue: { language: 'en', value: '2 of 3 stamps' } } },
     });
     expect(sent.filter((x) => x.url.includes('oauth2'))).toHaveLength(1); // token reused

@@ -7,8 +7,10 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<h1>Get your stamp card</h1>
-<p>Collect stamps in Google Wallet. No app, no sign-up, no name or email.</p>
+<div class="brandhead"><div id="logo" class="initial">☕</div></div>
+<h1 id="title" style="text-align:center">Get your stamp card</h1>
+<p id="offer" class="offer"></p>
+<p style="text-align:center">Collect stamps in Google Wallet. No app, no sign-up, no name or email.</p>
 <div id="already" class="hidden">
   <div class="msg ok">You already have a stamp card for this café on this phone.</div>
   <p>Open <strong>Google Wallet</strong> and show the card at the counter. Stamps go on that card.</p>
@@ -21,6 +23,7 @@ Nothing that says who you are. <a href="privacy.html">Privacy</a></p>
 
 <script type="module">
 import { call } from './api.js';
+import { applyTheme } from './brand.js';
 
 const cafe = new URLSearchParams(location.search).get('c') || '';
 const btn = document.getElementById('add');
@@ -32,6 +35,31 @@ const errors = {
   busy: 'Lots of people joining right now. Please try again in a minute.',
   network: 'No connection. Check your internet and try again.',
 };
+
+// Café name, logo, colour and reward. The page still works if this fails.
+if (cafe) {
+  call({ action: 'cafeinfo', cafe }).then((res) => {
+    if (!res.ok) { if (res.error === 'unknown_cafe') { btn.disabled = true; show(errors.unknown_cafe); } return; }
+    const c = res.cafe;
+    applyTheme(c.color);
+    document.title = `${c.name} stamp card`;
+    document.getElementById('title').textContent = `${c.name} stamp card`;
+    const offer = document.getElementById('offer');
+    offer.textContent = `Collect ${c.target} stamps, get `;
+    const b = document.createElement('b');
+    b.textContent = c.reward;
+    offer.append(b, '.');
+    const logo = document.getElementById('logo');
+    if (c.logoUrl) {
+      const img = document.createElement('img');
+      img.src = c.logoUrl;
+      img.alt = c.name;
+      logo.replaceWith(img);
+    } else {
+      logo.textContent = c.name.trim().charAt(0).toUpperCase();
+    }
+  });
+}
 
 // Remembered on this phone only (never sent anywhere), so a second scan of the counter QR
 // doesn't create a second card by accident.

@@ -10,7 +10,7 @@
  *   newSecret()      32-char Crockford base32 (160 random bits)
  *   sha256Hex(s)     async
  *   verifyIdToken(token, nonce) async -> verified email (lowercase) | null   (Google sign-in)
- *   config           {minStampIntervalMs, joinsPerMinute, alertJoinsPerHour, signupsPerHour, maxCafesPerOwner,
+ *   config           {publicBase (this Worker's URL, for logo links), minStampIntervalMs, joinsPerMinute, alertJoinsPerHour, signupsPerHour, maxCafesPerOwner,
  *                     adminEmails: [] (these accounts also see the service's alerts on start.html)}
  * }
  */
@@ -117,6 +117,7 @@ export async function handleRequest(body, deps) {
     case 'newstafflink': return newStaffLink(body, d);
     case 'cafecards': return cafeCards(body, d);
     case 'removecard': return removeCard(body, d);
+    case 'cafeinfo': return cafeInfo(body, d);
     default: return { ok: false, error: 'unknown_action' };
   }
 }
@@ -157,7 +158,7 @@ async function join(body, deps) {
   const card = { cardId: deps.newId(), cafeId: cafe.id, passId: deps.newId(), count: 0, redeemed: false, lastStampAt: now };
   await deps.store.insertCard(card);
   let link;
-  const ok = await walletCall(deps, 'createSaveLink', async () => { link = await deps.wallet.createSaveLink(card, cafe); });
+  const ok = await walletCall(deps, 'createSaveLink', async () => { link = await deps.wallet.createSaveLink(card, branded(cafe, deps)); });
   if (!ok) {
     await deps.store.deleteCard(card.cardId);
     return { ok: false, error: 'wallet_error' };
@@ -217,7 +218,7 @@ async function stamp(body, deps) {
       if (!d.ok) return d.error === 'full' ? { ok: false, error: 'full', card: cardView(card, cafe) } : d;
       if (!(await deps.store.stampIf(card, d.count, now))) continue; // changed under us: read again
       const updated = { ...card, count: d.count, lastStampAt: now };
-      const synced = await walletCall(deps, 'updateCount', () => deps.wallet.updateCount(updated, cafe));
+      const synced = await walletCall(deps, 'updateCount', () => deps.wallet.updateCount(updated, branded(cafe, deps)));
       return { ok: true, card: cardView(updated, cafe), walletSynced: synced };
     }
     return { ok: false, error: 'in_progress' };
@@ -239,7 +240,7 @@ async function redeem(body, deps) {
     // Same wallet pass, new card ID and barcode: an old screenshot is refused from now on.
     const fresh = { cardId: deps.newId(), cafeId: cafe.id, passId: old.passId, count: 0, redeemed: false, lastStampAt: deps.now() };
     if (!(await deps.store.redeemSwap(old, fresh, cafe.target))) return { ok: false, error: 'redeemed' };
-    const synced = await walletCall(deps, 'markRedeemed', () => deps.wallet.markRedeemed({ ...old, redeemed: true }, fresh, cafe));
+    const synced = await walletCall(deps, 'markRedeemed', () => deps.wallet.markRedeemed({ ...old, redeemed: true }, fresh, branded(cafe, deps)));
     return { ok: true, card: cardView(fresh, cafe), walletSynced: synced };
   });
 }
@@ -250,7 +251,63 @@ async function owner(body, deps) {
   return deps.verifyIdToken(String(body.idToken || ''), String(body.nonce || ''));
 }
 
-const ownerView = (c) => ({ id: c.id, name: c.name, target: c.target });
+// ---------- branding ----------
+
+export const DEFAULT_COLOR = '#5b3a29';
+export const DEFAULT_REWARD = 'A free treat';
+const MAX_LOGO_BYTES = 200 * 1024;
+
+/** The public logo link, versioned so Google Wallet and browsers fetch a new logo after a change. */
+const logoUrlOf = (cafe, deps) => (cafe.logoVersion > 0 && deps.config.publicBase
+  ? `${deps.config.publicBase}/logo/${cafe.id}.png?v=${cafe.logoVersion}` : null);
+
+/** What the wallet provider and pages need: defaults filled in, logo link added. */
+const branded = (cafe, deps) => ({
+  ...cafe,
+  reward: cafe.reward || DEFAULT_REWARD,
+  color: cafe.color || DEFAULT_COLOR,
+  logoUrl: logoUrlOf(cafe, deps),
+});
+
+const publicView = (c) => ({ id: c.id, name: c.name, target: c.target, reward: c.reward, color: c.color, logoUrl: c.logoUrl });
+const ownerView = (c, deps) => publicView(branded(c, deps));
+
+function cleanReward(r) {
+  const s = String(r ?? '').replace(/\s+/g, ' ').trim();
+  return s.length >= 2 && s.length <= 40 ? s : null;
+}
+function cleanColor(c) {
+  return /^#[0-9a-f]{6}$/i.test(String(c || '')) ? String(c).toLowerCase() : null;
+}
+/** Base64 PNG or JPEG (no data: prefix), at most 200 KB -> bytes, or null if not acceptable. */
+export function decodeLogo(b64) {
+  try {
+    const bin = atob(String(b64 || ''));
+    if (!bin.length || bin.length > MAX_LOGO_BYTES) return null;
+    const bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+    const png = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+    const jpg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    return png || jpg ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Validates the optional branding fields of a request. Returns {fields} or {error}. */
+function brandingOf(body) {
+  const f = {};
+  if (body.reward !== undefined) { f.reward = cleanReward(body.reward); if (!f.reward) return { error: 'bad_reward' }; }
+  if (body.color !== undefined) { f.color = cleanColor(body.color); if (!f.color) return { error: 'bad_color' }; }
+  if (body.logo !== undefined && body.logo !== null) { f.logo = decodeLogo(body.logo); if (!f.logo) return { error: 'bad_logo' }; }
+  return { fields: f };
+}
+
+/** Public: what the join page and poster show. Nothing about the owner. */
+async function cafeInfo(body, deps) {
+  const cafe = await deps.store.getCafe(String(body.cafe || ''));
+  if (!cafe) return { ok: false, error: 'unknown_cafe' };
+  return { ok: true, cafe: ownerView(cafe, deps) };
+}
 
 function cleanName(name) {
   const s = String(name || '').replace(/\s+/g, ' ').trim();
@@ -268,6 +325,8 @@ async function signup(body, deps) {
   const target = cleanTarget(body.target ?? DEFAULT_TARGET);
   if (!name) return { ok: false, error: 'bad_name' };
   if (!target) return { ok: false, error: 'bad_target' };
+  const brand = brandingOf(body);
+  if (brand.error) return { ok: false, error: brand.error };
 
   const now = deps.now();
   if ((await deps.store.cafesByOwner(email)).length >= deps.config.maxCafesPerOwner) return { ok: false, error: 'too_many_cafes' };
@@ -280,11 +339,19 @@ async function signup(body, deps) {
 
   const id = `${slugify(name)}-${deps.newId().slice(0, 5).toLowerCase()}`;
   const secret = deps.newSecret();
-  const cafe = { id, name, target, secretHash: await deps.sha256Hex(secret), ownerEmail: email, createdAt: now };
-  const ok = await walletCall(deps, 'setupCafe', () => deps.wallet.setupCafe(cafe));
-  if (!ok) return { ok: false, error: 'wallet_error' };
+  const cafe = {
+    id, name, target, secretHash: await deps.sha256Hex(secret), ownerEmail: email, createdAt: now,
+    reward: brand.fields.reward ?? null, color: brand.fields.color ?? null, logoVersion: 0,
+  };
+  // Saved first so the logo link works when Google Wallet fetches it for the pass design.
   await deps.store.insertCafe(cafe);
-  return { ok: true, cafe: ownerView(cafe), staffToken: secret };
+  if (brand.fields.logo) cafe.logoVersion = await deps.store.setLogo(id, brand.fields.logo);
+  const ok = await walletCall(deps, 'setupCafe', () => deps.wallet.setupCafe(branded(cafe, deps)));
+  if (!ok) {
+    await deps.store.deleteCafe(id);
+    return { ok: false, error: 'wallet_error' };
+  }
+  return { ok: true, cafe: ownerView(cafe, deps), staffToken: secret };
 }
 
 async function ownedCafe(body, deps) {
@@ -298,7 +365,7 @@ async function ownedCafe(body, deps) {
 async function myCafes(body, deps) {
   const email = await owner(body, deps);
   if (!email) return { ok: false, error: 'signin' };
-  const res = { ok: true, email, cafes: (await deps.store.cafesByOwner(email)).map(ownerView) };
+  const res = { ok: true, email, cafes: (await deps.store.cafesByOwner(email)).map((c) => ownerView(c, deps)) };
   if (deps.config.adminEmails.includes(email)) res.alerts = await deps.store.recentAlerts(deps.now() - ALERTS_SHOWN_MS);
   return res;
 }
@@ -315,7 +382,7 @@ async function cafeCards(body, deps) {
   const customers = new Set(cards.map((c) => c.passId));
   return {
     ok: true,
-    cafe: ownerView(cafe),
+    cafe: ownerView(cafe, deps),
     summary: {
       customers: customers.size,
       collecting: cards.filter((c) => !c.redeemed).length,
@@ -348,11 +415,15 @@ async function updateCafe(body, deps) {
   const target = body.target === undefined ? cafe.target : cleanTarget(body.target);
   if (!name) return { ok: false, error: 'bad_name' };
   if (!target) return { ok: false, error: 'bad_target' };
-  const next = { ...cafe, name, target };
-  const ok = await walletCall(deps, 'setupCafe', () => deps.wallet.setupCafe(next));
-  if (!ok) return { ok: false, error: 'wallet_error' };
-  await deps.store.updateCafe(cafe.id, { name, target });
-  return { ok: true, cafe: ownerView(next) };
+  const brand = brandingOf(body);
+  if (brand.error) return { ok: false, error: brand.error };
+  const { logo, ...fields } = brand.fields;
+  await deps.store.updateCafe(cafe.id, { name, target, ...fields });
+  const next = { ...cafe, name, target, ...fields };
+  if (logo) next.logoVersion = await deps.store.setLogo(cafe.id, logo);
+  // The pass design is shared by every card, so all passes show the change.
+  const synced = await walletCall(deps, 'setupCafe', () => deps.wallet.setupCafe(branded(next, deps)));
+  return { ok: true, cafe: ownerView(next, deps), walletSynced: synced };
 }
 
 async function newStaffLink(body, deps) {
@@ -360,5 +431,5 @@ async function newStaffLink(body, deps) {
   if (error) return { ok: false, error };
   const secret = deps.newSecret();
   await deps.store.updateCafe(cafe.id, { secretHash: await deps.sha256Hex(secret) });
-  return { ok: true, cafe: ownerView(cafe), staffToken: secret };
+  return { ok: true, cafe: ownerView(cafe, deps), staffToken: secret };
 }

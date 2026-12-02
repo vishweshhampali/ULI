@@ -144,3 +144,15 @@ Cloudflare Workers + D1 for the live backend.
   `card:<café id>` in that browser's localStorage (never sent anywhere). The next scan of the counter
   QR says "you already have a card" and offers "I deleted or lost it: get a new card". A private tab or
   another browser gets around it; that is accepted.
+
+## 2026-12-02: Product polish (onboarding like a product, privacy unchanged)
+
+- **Landing page** (`index.html`), a **4-step set-up** (café, card design with live preview, staff phone,
+  counter poster) and a **dashboard** with tabs (overview, design, staff, poster, customers).
+- **Café branding:** reward text, card colour and logo (migration `0002_branding.sql`). The logo is resized in
+  the browser to 660 x 660 and stored in D1 (at most 200 KB), served by the Worker at `/logo/<id>.png?v=<n>`
+  (the version changes the link so Google Wallet fetches the new one). The class gets the colour, logo and a
+  reward text module; each pass shows the reward next to the stamp count.
+- **Join page and poster** show the café's name, logo, colour and "Collect N stamps, get <reward>", from a
+  public `cafeinfo` action that returns branding only.
+- The stamp-grid picture keeps its coffee colours for every café for now.

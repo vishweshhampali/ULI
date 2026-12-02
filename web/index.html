@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stampcard: your café's stamp card in Google Wallet</title>
+<meta name="description" content="A digital stamp card for cafés in Google Wallet. Set up in two minutes. No app, and your customers never sign up.">
+<link rel="stylesheet" href="style.css">
+<style>
+  body { max-width: 40rem; }
+  .hero { text-align: center; padding: 1.5rem 0 .5rem; }
+  .hero h1 { font-size: 2rem; line-height: 1.15; margin: .5rem 0; }
+  .hero p { font-size: 1.1rem; color: #4d403a; }
+  .cta { display: block; max-width: 22rem; margin: 1rem auto .3rem; text-decoration: none; }
+  section { margin: 2rem 0; }
+  h2 { font-size: 1.35rem; }
+  .steps3 { display: grid; gap: .6rem; counter-reset: s; padding: 0; }
+  .steps3 li { list-style: none; background: #fff; border: 1px solid var(--line); border-radius: .8rem; padding: .8rem .9rem .8rem 3rem; position: relative; }
+  .steps3 li::before { counter-increment: s; content: counter(s); position: absolute; left: .8rem; top: .75rem; width: 1.6rem; height: 1.6rem;
+    border-radius: 50%; background: var(--brand); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: .9rem; }
+  .why { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+  .why div { background: #fff; border: 1px solid var(--line); border-radius: .8rem; padding: .8rem; }
+  .why b { display: block; margin-bottom: .2rem; }
+  .price { text-align: center; background: #fff; border: 2px solid var(--brand); border-radius: 1rem; padding: 1.2rem; }
+  .price .big { font-size: 2rem; font-weight: 800; }
+  details { background: #fff; border: 1px solid var(--line); border-radius: .7rem; padding: .7rem .9rem; margin: .5rem 0; }
+  summary { font-weight: 600; cursor: pointer; }
+  footer { text-align: center; color: #6b5d55; font-size: .85rem; margin: 2rem 0 1rem; }
+  footer a { color: inherit; }
+  @media (max-width: 30rem) { .why { grid-template-columns: 1fr; } .hero h1 { font-size: 1.7rem; } }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="wordmark" href="index.html">Stamp<span>card</span></a>
+  <a href="start.html" class="hint">Café sign in</a>
+</header>
+
+<div class="hero">
+  <h1>Your café's stamp card, in your customers' Google Wallet</h1>
+  <p>Set up in two minutes. No app to install, no hardware, and your customers never fill in a form.</p>
+  <a class="cta" href="start.html"><button class="big">Start free</button></a>
+  <p class="hint">Sign in with Google. Free while we're in pilot.</p>
+</div>
+
+<div id="demo"></div>
+
+<section>
+  <h2>How it works</h2>
+  <ol class="steps3">
+    <li><strong>Make your card.</strong> Your café name, the reward, how many stamps, your logo and colour.</li>
+    <li><strong>Put up the poster.</strong> Customers scan it and tap <em>Add to Google Wallet</em>. Done in seconds.</li>
+    <li><strong>Stamp at the till.</strong> Staff scan the customer's card with the shop phone. The card fills up on their phone, and the reward is one tap.</li>
+  </ol>
+</section>
+
+<section>
+  <h2>Why cafés like it</h2>
+  <div class="why">
+    <div><b>No queue at the till</b>Customers don't type a name, phone number or email. Scan, save, done.</div>
+    <div><b>No spam, ever</b>We never message your customers. They keep the card because they want it.</div>
+    <div><b>Nothing to lose</b>The card lives in Google Wallet, so no more forgotten or soggy paper cards.</div>
+    <div><b>No copying stamps</b>Only your shop phone can stamp, and an old screenshot doesn't work after a reward.</div>
+    <div><b>Any phone at the till</b>Staff stamp with the phone camera. No app, no card reader.</div>
+    <div><b>Your numbers</b>See customers, stamps and rewards, and download them as a spreadsheet.</div>
+  </div>
+</section>
+
+<section>
+  <div class="price">
+    <div class="hint">Pilot</div>
+    <div class="big">Free</div>
+    <p>Unlimited customers and stamps. Tell us what you'd pay once it's earned its place at your counter.</p>
+    <a href="start.html"><button>Start free</button></a>
+  </div>
+</section>
+
+<section>
+  <h2>Questions</h2>
+  <details><summary>Do my customers need an app or an account?</summary>
+    <p>No. They scan your poster and add the card to Google Wallet, which is already on Android phones. We never ask who they are.</p></details>
+  <details><summary>What about iPhones?</summary>
+    <p>Google Wallet only for now. Apple Wallet is on the way.</p></details>
+  <details><summary>What do you store about my customers?</summary>
+    <p>A random card number, the stamp count and the time of the last stamp. Nothing that says who they are.
+      <a href="privacy.html">Read the privacy page</a>.</p></details>
+  <details><summary>What do I need at the café?</summary>
+    <p>Any phone with a camera for stamping, and a printer for the poster.</p></details>
+  <details><summary>Can someone stamp their own card?</summary>
+    <p>No. Stamping needs the private staff link that only your shop phone has, and a card can only get one stamp a minute.</p></details>
+</section>
+
+<footer>
+  <a href="privacy.html">Privacy</a> · <a href="https://github.com/vishweshhampali/ULI">Open source</a>
+</footer>
+
+<script type="module">
+import { renderPass } from './brand.js';
+renderPass(document.getElementById('demo'), { name: 'Corner Café', reward: 'Free coffee', target: 9, color: '#1e6b52' }, 6);
+</script>
+</body>
+</html>

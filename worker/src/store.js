@@ -18,8 +18,14 @@ const toCafe = (r) => r && ({
   target: r.target,
   secretHash: r.secret_hash,
   ownerEmail: r.owner_email,
+  reward: r.reward,
+  color: r.color,
+  logoVersion: r.logo_version || 0,
   createdAt: r.created_at,
 });
+
+// Every column except the logo bytes, which are only read by getLogo.
+const CAFE_COLS = 'id, name, target, secret_hash, owner_email, reward, color, logo_version, created_at';
 
 export function D1Store(db) {
   const one = (sql, ...args) => db.prepare(sql).bind(...args).first();
@@ -28,15 +34,24 @@ export function D1Store(db) {
 
   return {
     // ---------- cafés ----------
-    getCafe: async (id) => toCafe(await one('SELECT * FROM cafes WHERE id = ?', id)),
-    allCafes: async () => (await all('SELECT * FROM cafes ORDER BY created_at')).map(toCafe),
-    cafesByOwner: async (email) => (await all('SELECT * FROM cafes WHERE owner_email = ? ORDER BY created_at', email)).map(toCafe),
+    getCafe: async (id) => toCafe(await one(`SELECT ${CAFE_COLS} FROM cafes WHERE id = ?`, id)),
+    allCafes: async () => (await all(`SELECT ${CAFE_COLS} FROM cafes ORDER BY created_at`)).map(toCafe),
+    cafesByOwner: async (email) => (await all(`SELECT ${CAFE_COLS} FROM cafes WHERE owner_email = ? ORDER BY created_at`, email)).map(toCafe),
     insertCafe: (c) => run(
-      'INSERT INTO cafes (id, name, target, secret_hash, owner_email, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      c.id, c.name, c.target, c.secretHash, c.ownerEmail ?? null, c.createdAt),
+      'INSERT INTO cafes (id, name, target, secret_hash, owner_email, reward, color, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      c.id, c.name, c.target, c.secretHash, c.ownerEmail ?? null, c.reward ?? null, c.color ?? null, c.createdAt),
+    deleteCafe: (id) => run('DELETE FROM cafes WHERE id = ?', id),
     updateCafe: (id, f) => run(
-      'UPDATE cafes SET name = COALESCE(?, name), target = COALESCE(?, target), secret_hash = COALESCE(?, secret_hash) WHERE id = ?',
-      f.name ?? null, f.target ?? null, f.secretHash ?? null, id),
+      `UPDATE cafes SET name = COALESCE(?, name), target = COALESCE(?, target), secret_hash = COALESCE(?, secret_hash),
+       reward = COALESCE(?, reward), color = COALESCE(?, color) WHERE id = ?`,
+      f.name ?? null, f.target ?? null, f.secretHash ?? null, f.reward ?? null, f.color ?? null, id),
+    /** Stores a new logo and returns its new version number. */
+    setLogo: async (id, bytes) => (await one(
+      'UPDATE cafes SET logo = ?, logo_version = logo_version + 1 WHERE id = ? RETURNING logo_version', bytes, id))?.logo_version,
+    getLogo: async (id) => {
+      const r = await one('SELECT logo FROM cafes WHERE id = ?', id);
+      return r && r.logo ? new Uint8Array(r.logo) : null;
+    },
 
     // ---------- cards ----------
     getCard: async (cardId) => toCard(await one('SELECT * FROM cards WHERE card_id = ?', cardId)),

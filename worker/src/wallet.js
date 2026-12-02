@@ -7,7 +7,8 @@
  *   updateCount(card, cafe)               show the card's current count
  *   markRedeemed(oldCard, newCard, cafe)  switch the pass over to the fresh card
  *
- * config: {issuerId, saKeyJson, logoUrl, gridBaseUrl, fetchFn?}
+ * config: {issuerId, saKeyJson, logoUrl (default logo), gridBaseUrl, fetchFn?}
+ * cafe:   {id, name, target, reward?, color?, logoUrl?}  (branding filled in by core.js)
  */
 import { importPrivateKey, signJwt } from './google.js';
 import { formatShortCode } from './core.js';
@@ -57,6 +58,8 @@ export function GoogleWalletProvider(config) {
   const classId = (cafe) => `${issuer}.cafe_${cafe.id.replace(/-/g, '_')}`;
   const objectId = (card) => `${issuer}.${card.passId}`;
   const points = (card, cafe) => ({ label: 'Stamps', balance: { string: `${card.count} / ${cafe.target}` } });
+  // The reward, next to the stamp count on the front of the pass.
+  const reward = (cafe) => (cafe.reward ? { label: 'Reward', balance: { string: cafe.reward } } : undefined);
   const barcode = (card) => ({ type: 'QR_CODE', value: card.cardId, alternateText: formatShortCode(card.cardId) });
   // Stamp-grid picture for this count (scripts/grid.mjs, served by GitHub Pages).
   const grid = (card, cafe) => {
@@ -74,9 +77,12 @@ export function GoogleWalletProvider(config) {
         id: classId(cafe),
         issuerName: cafe.name,
         programName: `${cafe.name} stamp card`,
-        programLogo: { sourceUri: { uri: config.logoUrl } },
-        hexBackgroundColor: '#5b3a29',
+        programLogo: { sourceUri: { uri: cafe.logoUrl || config.logoUrl } },
+        hexBackgroundColor: cafe.color || '#5b3a29',
         reviewStatus: 'UNDER_REVIEW',
+        textModulesData: cafe.reward
+          ? [{ id: 'reward', header: 'Reward', body: `Collect ${cafe.target} stamps, get ${cafe.reward}.` }]
+          : undefined,
       };
       let r = await call('POST', '/loyaltyClass', cls);
       if (r.code === 409) r = await call('PUT', `/loyaltyClass/${encodeURIComponent(cls.id)}`, cls);
@@ -89,6 +95,7 @@ export function GoogleWalletProvider(config) {
         classId: classId(cafe),
         state: 'ACTIVE',
         loyaltyPoints: points(card, cafe),
+        secondaryLoyaltyPoints: reward(cafe),
         heroImage: grid(card, cafe),
         barcode: barcode(card),
       }), 'createPass');
@@ -106,6 +113,7 @@ export function GoogleWalletProvider(config) {
     async updateCount(card, cafe) {
       must(await call('PATCH', `/loyaltyObject/${encodeURIComponent(objectId(card))}`, {
         loyaltyPoints: points(card, cafe),
+        secondaryLoyaltyPoints: reward(cafe),
         heroImage: grid(card, cafe),
       }), 'updateCount');
     },
@@ -113,6 +121,7 @@ export function GoogleWalletProvider(config) {
     async markRedeemed(oldCard, newCard, cafe) {
       must(await call('PATCH', `/loyaltyObject/${encodeURIComponent(objectId(newCard))}`, {
         loyaltyPoints: points(newCard, cafe),
+        secondaryLoyaltyPoints: reward(cafe),
         heroImage: grid(newCard, cafe),
         barcode: barcode(newCard),
       }), 'markRedeemed');

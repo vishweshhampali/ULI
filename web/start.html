@@ -7,92 +7,160 @@
 <title>Stamp cards for your café</title>
 <link rel="stylesheet" href="style.css">
 <style>
-  input { text-transform: none; letter-spacing: normal; }
-  label { display: block; margin-top: .6rem; font-weight: 600; }
-  .card { background: #fff; border: 1px solid #e4d9d2; border-radius: .8rem; padding: 1rem; margin: 1rem 0; }
-  .card h2 { font-size: 1.15rem; margin: 0 0 .4rem; }
-  .card a { color: var(--brand); font-weight: 600; }
-  .links a { display: block; margin: .35rem 0; }
   #staffQr svg { width: 70%; height: auto; display: block; margin: .5rem auto; }
-  .totals { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; margin: .6rem 0; }
-  .totals div { background: #f3ede9; border-radius: .5rem; padding: .5rem; text-align: center; }
-  .totals b { display: block; font-size: 1.4rem; }
+  .linkbox { word-break: break-all; font: .8rem ui-monospace, monospace; background: var(--soft); padding: .6rem; border-radius: .4rem; }
   .alert { border-left: 4px solid var(--bad); }
-  .linkbox { word-break: break-all; font: .8rem ui-monospace, monospace; background: #f3ede9; padding: .6rem; border-radius: .4rem; }
+  select { font: inherit; width: 100%; padding: .7rem; border-radius: .6rem; border: 2px solid var(--line); background: #fff; }
+  .rcode { text-transform: uppercase; }
 </style>
 </head>
 <body>
-<h1>Stamp cards for your café</h1>
+<header class="topbar">
+  <a class="wordmark" href="index.html">Stamp<span>card</span></a>
+  <span class="hint"><span id="email"></span> <a href="#" id="signout" class="hidden">Sign out</a></span>
+</header>
+<div id="msg" class="msg hidden"></div>
+<div id="alerts"></div>
 
+<!-- ============ sign in ============ -->
 <section id="signin" class="hidden">
-  <p>Give your regulars a stamp card in Google Wallet. No app for you or them, and your customers never sign up.</p>
-  <ol class="muted">
-    <li>Sign in with your Google account.</li>
-    <li>Name your café and choose how many stamps earn a reward.</li>
-    <li>Print the counter QR code and open the staff link on the shop phone.</li>
-  </ol>
+  <h1>Your café's stamp card, in Google Wallet</h1>
+  <p>Set up in about two minutes. No app for you or your customers, and your customers never sign up.</p>
   <a id="signinLink"><button class="big">Sign in with Google</button></a>
-  <p class="muted">We only learn your email address, so you can sign in again to manage your café.</p>
+  <p class="hint">We only learn your email address, so you can sign in again to manage your café.
+    <a href="privacy.html">Privacy</a></p>
 </section>
 
-<section id="home" class="hidden">
-  <p class="muted">Signed in as <strong id="email"></strong>. <a href="#" id="signout">Sign out</a></p>
-  <div id="msg" class="msg hidden"></div>
-  <div id="alerts"></div>
+<!-- ============ set-up wizard ============ -->
+<section id="setup" class="hidden">
+  <ol class="steps steps-wrap"><li></li><li></li><li></li><li></li></ol>
 
-  <div id="staffBox" class="card hidden">
-    <h2>Staff link for <span id="staffCafe"></span></h2>
-    <p><strong>Shown only once.</strong> Scan this with the shop phone (or open the link on it). That phone can then stamp cards.
+  <div id="step1" class="hidden">
+    <p class="step-label">Step 1 of 4</p>
+    <h1>Your café</h1>
+    <div class="basics"></div>
+    <button id="toStep2" type="button">Next: your card</button>
+    <button id="cancelSetup" type="button" class="secondary hidden">Cancel</button>
+  </div>
+
+  <div id="step2" class="hidden">
+    <p class="step-label">Step 2 of 4</p>
+    <h1>Your card</h1>
+    <div class="look"></div>
+    <p class="hint">How it looks in your customers' Google Wallet:</p>
+    <div class="preview"></div>
+    <button id="create" type="button">Create my stamp card</button>
+    <button id="backTo1" type="button" class="secondary">Back</button>
+  </div>
+
+  <div id="step3" class="hidden">
+    <p class="step-label">Step 3 of 4</p>
+    <h1>Set up the shop phone</h1>
+    <div class="staffSlot"></div>
+    <button id="toStep4" type="button">Next: counter poster</button>
+  </div>
+
+  <div id="step4" class="hidden">
+    <p class="step-label">Step 4 of 4</p>
+    <h1>Put up the counter poster</h1>
+    <p>Customers scan this poster with their phone camera to get your card. Print it and put it by the till.</p>
+    <a id="posterLink" target="_blank"><button type="button">Open the poster to print</button></a>
+    <button id="finish" type="button" class="secondary">Go to my dashboard</button>
+  </div>
+</section>
+
+<!-- ============ dashboard ============ -->
+<section id="dash" class="hidden">
+  <select id="cafePick" class="hidden" aria-label="Café"></select>
+  <h1 id="dashName"></h1>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+    <button role="tab" data-tab="design">Design</button>
+    <button role="tab" data-tab="staff">Staff</button>
+    <button role="tab" data-tab="poster">Poster</button>
+    <button role="tab" data-tab="customers">Customers</button>
+  </nav>
+
+  <div data-panel="overview">
+    <div class="totals">
+      <div><b id="tCustomers">–</b>customers</div>
+      <div><b id="tCollecting">–</b>cards collecting</div>
+      <div><b id="tStamps">–</b>stamps given</div>
+      <div><b id="tRewards">–</b>rewards given</div>
+    </div>
+    <div class="dashPreview"></div>
+    <button id="addCafe" type="button" class="secondary">Add another café</button>
+  </div>
+
+  <div data-panel="design" class="hidden">
+    <div class="basics"></div>
+    <div class="look"></div>
+    <p class="hint">Preview:</p>
+    <div class="preview"></div>
+    <button id="saveDesign" type="button">Save changes</button>
+    <p class="hint">Every customer's card updates within a few minutes.</p>
+  </div>
+
+  <div data-panel="staff" class="hidden">
+    <p>The shop phone stamps cards with a private staff link. Open it once on each phone that stamps.</p>
+    <p class="hint">Lost a phone, or someone left? Make a new link: the old one stops working on every phone.</p>
+    <button id="newLink" type="button" class="secondary">Make a new staff link</button>
+    <div class="staffSlot"></div>
+  </div>
+
+  <div data-panel="poster" class="hidden">
+    <p>Customers scan the counter poster to get your card.</p>
+    <a id="dashPoster" target="_blank"><button type="button">Open the poster to print</button></a>
+    <p class="hint">Or share the join link (for your website or social media):</p>
+    <div id="joinLink" class="linkbox"></div>
+  </div>
+
+  <div data-panel="customers" class="hidden">
+    <p>Your cards as a spreadsheet: card code, stamps, rewards given and last stamp. Nothing that says who your customers are.</p>
+    <button id="download" type="button" disabled>Download cards (spreadsheet)</button>
+    <div class="panel">
+      <h2>Remove a customer's card</h2>
+      <p class="hint">If a customer asks to be removed, type the code under their QR code. Their card stops working.</p>
+      <form id="remove">
+        <input id="rcode" class="rcode" placeholder="ABCD-EFGH" maxlength="12" required>
+        <button type="submit" class="secondary">Remove card</button>
+      </form>
+    </div>
+  </div>
+</section>
+
+<!-- ============ reusable pieces ============ -->
+<template id="basicsTpl">
+  <label class="field">Café name <span class="hint">(shown on the card)</span>
+    <input name="name" maxlength="60" placeholder="Corner Café" autocomplete="organization"></label>
+  <label class="field">The reward
+    <input name="reward" maxlength="40" placeholder="Free coffee"></label>
+  <div class="field" style="margin-top:.7rem"><b>Stamps for the reward</b>
+    <div class="chips stampChips"></div>
+  </div>
+</template>
+
+<template id="lookTpl">
+  <div class="field" style="margin-top:.7rem"><b>Card colour</b>
+    <div class="swatches"></div>
+  </div>
+  <div class="field" style="margin-top:.7rem"><b>Logo</b> <span class="hint">(optional, square works best)</span>
+    <div class="logo-pick">
+      <img class="logoImg hidden" alt="">
+      <div class="ph logoPh"></div>
+      <label class="filebtn">Choose image<input type="file" accept="image/png,image/jpeg,image/webp" class="logoFile"></label>
+    </div>
+  </div>
+</template>
+
+<template id="staffTpl">
+  <div class="panel">
+    <h2>Staff link for <span class="sName"></span></h2>
+    <p><strong>Shown only once.</strong> Scan this QR code with the shop phone's camera. That phone can then stamp cards.
       Don't share it anywhere else.</p>
     <div id="staffQr"></div>
     <div id="staffLink" class="linkbox"></div>
     <button id="copyStaff" class="secondary" type="button">Copy link</button>
-    <button id="doneStaff" type="button">I've opened it on the shop phone</button>
-  </div>
-
-  <div id="cafes"></div>
-
-  <form id="newCafe" class="card">
-    <h2 id="newTitle">Add your café</h2>
-    <label for="name">Café name (shown on the card)</label>
-    <input id="name" maxlength="60" required placeholder="Corner Café">
-    <label for="target">Stamps for a reward</label>
-    <input id="target" type="number" min="1" max="20" value="9" required>
-    <button type="submit">Create stamp card</button>
-  </form>
-</section>
-
-<template id="cafeTpl">
-  <div class="card">
-    <h2 class="cname"></h2>
-    <p class="muted ctarget"></p>
-    <div class="totals">
-      <div><b class="tcustomers">–</b>customers</div>
-      <div><b class="tcollecting">–</b>cards collecting</div>
-      <div><b class="tstamps">–</b>stamps given</div>
-      <div><b class="trewards">–</b>rewards given</div>
-    </div>
-    <button class="download" type="button" disabled>Download cards (spreadsheet)</button>
-    <div class="links">
-      <a class="counter" target="_blank">Counter QR poster (print this)</a>
-    </div>
-    <button class="secondary newlink" type="button">New staff link (stops the old one)</button>
-    <details>
-      <summary class="muted">Change name or reward</summary>
-      <form class="edit">
-        <label>Café name <input class="ename" maxlength="60" required></label>
-        <label>Stamps for a reward <input class="etarget" type="number" min="1" max="20" required></label>
-        <button type="submit">Save</button>
-      </form>
-    </details>
-    <details>
-      <summary class="muted">Remove a customer's card</summary>
-      <p class="muted">If a customer asks to be removed, type the code under their QR code. Their card stops working.</p>
-      <form class="remove">
-        <input class="rcode" placeholder="ABCD-EFGH" maxlength="12" required style="text-transform: uppercase">
-        <button type="submit" class="secondary">Remove card</button>
-      </form>
-    </details>
   </div>
 </template>
 
@@ -100,13 +168,17 @@
 import { call } from './api.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
 import qrcode from './vendor/qrcode.mjs';
+import { COLORS, DEFAULT_COLOR, renderPass, logoFromFile } from './brand.js';
 
 const $ = (id) => document.getElementById(id);
 const here = new URL('.', location.href).href;
 const ERRORS = {
   signin: 'Your sign-in has expired. Please sign in again.',
   bad_name: 'Please enter a café name of 2 to 60 characters.',
+  bad_reward: 'Please describe the reward in 2 to 40 characters, like "Free coffee".',
   bad_target: 'Stamps for a reward must be between 1 and 20.',
+  bad_color: 'Please pick a colour.',
+  bad_logo: 'That image could not be used. Try a PNG or JPEG.',
   too_many_cafes: 'You already have the most cafés one account can add.',
   busy: 'Lots of sign-ups right now. Please try again in a while.',
   not_yours: 'That café belongs to another account.',
@@ -116,34 +188,39 @@ const ERRORS = {
   bad_code: "That doesn't look like a card code (8 characters, like ABCD-EFGH).",
   ambiguous: 'That code matches more than one card. Ask the customer for the full code from a QR scan.',
 };
-
 const rand = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
-// ---------- sign-in: plain Google OAuth redirect, the ID token comes back in the URL fragment ----------
+function say(text, ok = false) {
+  $('msg').textContent = text;
+  $('msg').className = `msg ${ok ? 'ok' : 'bad'}`;
+  $('msg').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+const clearMsg = () => $('msg').classList.add('hidden');
+const views = ['signin', 'setup', 'dash'];
+const showView = (v) => { views.forEach((x) => $(x).classList.toggle('hidden', x !== v)); clearMsg(); window.scrollTo(0, 0); };
+
+// ---------- sign-in: plain Google OAuth redirect; the ID token comes back in the URL fragment ----------
 const frag = new URLSearchParams(location.hash.slice(1));
 if (frag.get('id_token') && frag.get('state') && frag.get('state') === sessionStorage.getItem('oauthState')) {
   sessionStorage.setItem('idToken', frag.get('id_token'));
 }
 if (location.hash) history.replaceState(null, '', location.pathname);
-
 const session = () => ({ idToken: sessionStorage.getItem('idToken'), nonce: sessionStorage.getItem('oauthNonce') });
 
 function showSignIn() {
   sessionStorage.removeItem('idToken');
+  $('alerts').innerHTML = '';
   const state = rand(), nonce = rand();
   sessionStorage.setItem('oauthState', state);
   sessionStorage.setItem('oauthNonce', nonce);
   const q = new URLSearchParams({
-    client_id: GOOGLE_CLIENT_ID,
-    redirect_uri: location.origin + location.pathname,
-    response_type: 'id_token',
-    scope: 'openid email',
-    prompt: 'select_account',
-    state, nonce,
+    client_id: GOOGLE_CLIENT_ID, redirect_uri: location.origin + location.pathname,
+    response_type: 'id_token', scope: 'openid email', prompt: 'select_account', state, nonce,
   });
   $('signinLink').href = `https://accounts.google.com/o/oauth2/v2/auth?${q}`;
-  $('signin').classList.remove('hidden');
-  $('home').classList.add('hidden');
+  $('email').textContent = '';
+  $('signout').classList.add('hidden');
+  showView('signin');
 }
 
 async function api(body) {
@@ -152,122 +229,255 @@ async function api(body) {
   return res;
 }
 
-function say(text, ok = false) {
-  $('msg').textContent = text;
-  $('msg').className = `msg ${ok ? 'ok' : 'bad'}`;
-  $('msg').scrollIntoView({ behavior: 'smooth', block: 'center' });
+// ---------- the café form (used by set-up and Card design) ----------
+// draft = {name, reward, target, color, logoUrl, logo}  (logo = new base64 image, only when changed)
+
+function bindBasics(root, draft, changed) {
+  root.innerHTML = '';
+  root.append($('basicsTpl').content.cloneNode(true));
+  const name = root.querySelector('[name=name]'), reward = root.querySelector('[name=reward]');
+  name.value = draft.name || '';
+  reward.value = draft.reward || '';
+  name.addEventListener('input', () => { draft.name = name.value; changed(); });
+  reward.addEventListener('input', () => { draft.reward = reward.value; changed(); });
+  const chips = root.querySelector('.stampChips');
+  const options = [...new Set([5, 6, 8, 9, 10, draft.target || 9])].sort((a, b) => a - b);
+  for (const n of options) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = n;
+    b.setAttribute('aria-pressed', String(n === draft.target));
+    b.addEventListener('click', () => {
+      draft.target = n;
+      chips.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      changed();
+    });
+    chips.append(b);
+  }
 }
 
+function bindLook(root, draft, changed) {
+  root.innerHTML = '';
+  root.append($('lookTpl').content.cloneNode(true));
+  const sw = root.querySelector('.swatches');
+  const custom = document.createElement('input');
+  custom.type = 'color';
+  custom.title = 'Any colour';
+  custom.setAttribute('aria-label', 'Any colour');
+  const mark = () => sw.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.c === draft.color)));
+  for (const c of COLORS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.c = c;
+    b.style.background = c;
+    b.setAttribute('aria-label', `Colour ${c}`);
+    b.addEventListener('click', () => { draft.color = c; custom.value = c; mark(); changed(); });
+    sw.append(b);
+  }
+  custom.value = draft.color || DEFAULT_COLOR;
+  custom.addEventListener('input', () => { draft.color = custom.value; mark(); changed(); });
+  sw.append(custom);
+  mark();
+
+  const img = root.querySelector('.logoImg'), ph = root.querySelector('.logoPh');
+  const showLogo = () => {
+    img.classList.toggle('hidden', !draft.logoUrl);
+    ph.classList.toggle('hidden', !!draft.logoUrl);
+    if (draft.logoUrl) img.src = draft.logoUrl;
+  };
+  showLogo();
+  root.querySelector('.logoFile').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const { base64, dataUrl } = await logoFromFile(file);
+      draft.logo = base64;
+      draft.logoUrl = dataUrl;
+      showLogo();
+      changed();
+    } catch {
+      say(ERRORS.bad_logo);
+    }
+  });
+}
+
+function checkBasics(d) {
+  if (!d.name || d.name.trim().length < 2) return 'bad_name';
+  if (!d.reward || d.reward.trim().length < 2) return 'bad_reward';
+  return null;
+}
+
+const cafeBody = (d) => ({ name: d.name, reward: d.reward, target: d.target, color: d.color, ...(d.logo ? { logo: d.logo } : {}) });
+
 // ---------- staff link (shown once) ----------
-function showStaff(cafe, token) {
+function showStaff(slot, cafe, token) {
+  slot.innerHTML = '';
+  slot.append($('staffTpl').content.cloneNode(true));
   const link = `${here}stamp.html#c=${encodeURIComponent(cafe.id)}&k=${token}`;
-  $('staffCafe').textContent = cafe.name;
+  slot.querySelector('.sName').textContent = cafe.name;
   $('staffLink').textContent = link;
   const qr = qrcode(0, 'M');
   qr.addData(link);
   qr.make();
   $('staffQr').innerHTML = qr.createSvgTag({ cellSize: 6, margin: 3, scalable: true });
-  $('staffBox').classList.remove('hidden');
-  $('staffBox').scrollIntoView({ behavior: 'smooth' });
-}
-$('copyStaff').addEventListener('click', async () => {
-  const btn = $('copyStaff');
-  try {
-    await navigator.clipboard.writeText($('staffLink').textContent);
-    btn.textContent = 'Copied ✓';
-  } catch {
-    btn.textContent = 'Copy failed: select the link and copy it';
-  }
-  btn.classList.add('done');
-  setTimeout(() => { btn.textContent = 'Copy link'; btn.classList.remove('done'); }, 2500);
-});
-$('doneStaff').addEventListener('click', () => {
-  say('Staff phone set up. You can open this page again any time to make a new staff link.', true);
-  $('staffBox').classList.add('hidden');
-  $('staffLink').textContent = '';
-  $('staffQr').innerHTML = '';
-});
-
-// ---------- cafés ----------
-function render(cafes) {
-  const box = $('cafes');
-  box.innerHTML = '';
-  for (const c of cafes) {
-    const el = $('cafeTpl').content.firstElementChild.cloneNode(true);
-    el.querySelector('.cname').textContent = c.name;
-    el.querySelector('.ctarget').textContent = `${c.target} stamps for a reward`;
-    el.querySelector('.counter').href = `${here}counter.html?c=${encodeURIComponent(c.id)}`;
-    loadCards(c, el);
-    el.querySelector('.remove').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const code = el.querySelector('.rcode').value.trim();
-      if (!confirm(`Remove card ${code.toUpperCase()}? This can't be undone.`)) return;
-      const res = await api({ action: 'removecard', cafe: c.id, code });
-      if (res.ok) { say('Card removed.', true); el.querySelector('.rcode').value = ''; loadCards(c, el); }
-      else say(ERRORS[res.error] || 'Something went wrong.');
-    });
-    el.querySelector('.newlink').addEventListener('click', async (e) => {
-      if (!confirm(`Make a new staff link for ${c.name}? The old link stops working on every phone.`)) return;
-      e.target.disabled = true;
-      const res = await api({ action: 'newstafflink', cafe: c.id });
-      e.target.disabled = false;
-      if (res.ok) showStaff(res.cafe, res.staffToken);
-      else say(ERRORS[res.error] || 'Something went wrong.');
-    });
-    el.querySelector('.ename').value = c.name;
-    el.querySelector('.etarget').value = c.target;
-    el.querySelector('.edit').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const res = await api({ action: 'updatecafe', cafe: c.id, name: el.querySelector('.ename').value, target: Number(el.querySelector('.etarget').value) });
-      if (res.ok) { say('Saved. Cards show the change at their next stamp.', true); load(); }
-      else say(ERRORS[res.error] || 'Something went wrong.');
-    });
-    box.append(el);
-  }
-  $('newTitle').textContent = cafes.length ? 'Add another café' : 'Add your café';
+  $('copyStaff').addEventListener('click', async () => {
+    const btn = $('copyStaff');
+    try { await navigator.clipboard.writeText(link); btn.textContent = 'Copied ✓'; } catch { btn.textContent = 'Copy failed: select the link and copy it'; }
+    btn.classList.add('done');
+    setTimeout(() => { btn.textContent = 'Copy link'; btn.classList.remove('done'); }, 2500);
+  });
 }
 
-// ---------- totals and download ----------
+// ---------- set-up wizard ----------
+let draft, created;
+function step(n) {
+  for (let i = 1; i <= 4; i++) $(`step${i}`).classList.toggle('hidden', i !== n);
+  document.querySelectorAll('#setup .steps li').forEach((li, i) => li.classList.toggle('on', i < n));
+  clearMsg();
+  window.scrollTo(0, 0);
+}
+function startSetup(canCancel) {
+  draft = { name: '', reward: '', target: 9, color: DEFAULT_COLOR, logoUrl: null, logo: null };
+  const preview = () => renderPass($('step2').querySelector('.preview'), draft);
+  bindBasics($('step1').querySelector('.basics'), draft, preview);
+  bindLook($('step2').querySelector('.look'), draft, preview);
+  preview();
+  $('cancelSetup').classList.toggle('hidden', !canCancel);
+  showView('setup');
+  step(1);
+}
+$('toStep2').addEventListener('click', () => {
+  const err = checkBasics(draft);
+  if (err) { say(ERRORS[err]); return; }
+  renderPass($('step2').querySelector('.preview'), draft);
+  step(2);
+});
+$('backTo1').addEventListener('click', () => step(1));
+$('cancelSetup').addEventListener('click', () => load());
+$('create').addEventListener('click', async (e) => {
+  e.target.disabled = true;
+  e.target.textContent = 'Creating…';
+  const res = await api({ action: 'signup', ...cafeBody(draft) });
+  e.target.disabled = false;
+  e.target.textContent = 'Create my stamp card';
+  if (!res.ok) { if (res.error !== 'signin') say(ERRORS[res.error] || 'Something went wrong.'); return; }
+  created = res.cafe;
+  showStaff($('step3').querySelector('.staffSlot'), res.cafe, res.staffToken);
+  $('posterLink').href = `${here}counter.html?c=${encodeURIComponent(res.cafe.id)}`;
+  step(3);
+});
+$('toStep4').addEventListener('click', () => { $('step3').querySelector('.staffSlot').innerHTML = ''; step(4); });
+$('finish').addEventListener('click', () => load(created?.id));
+
+// ---------- dashboard ----------
+let cafes = [], current = null, cardsRes = null;
+
 const pad = (n) => String(n).padStart(2, '0');
 const when = (ms) => {
   if (!ms) return '';
   const d = new Date(ms);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
-
 /** CSV that Excel and Google Sheets both open (UTF-8 with BOM). Values are codes, numbers and dates only. */
 function toCsv(cards) {
   const rows = [['Card code', 'Customer', 'Stamps', 'Reward given', 'Last stamp']]
     .concat(cards.map((k) => [k.code, k.customer, k.count, k.redeemed ? 'Yes' : '', when(k.lastStampAt)]));
-  return '\ufeff' + rows.map((r) => r.join(',')).join('\r\n') + '\r\n';
+  return '﻿' + rows.map((r) => r.join(',')).join('\r\n') + '\r\n';
 }
 
-async function loadCards(c, el) {
-  const res = await api({ action: 'cafecards', cafe: c.id });
-  if (!res.ok) return;
-  const t = res.summary;
-  el.querySelector('.tcustomers').textContent = t.customers;
-  el.querySelector('.tcollecting').textContent = t.collecting;
-  el.querySelector('.tstamps').textContent = t.stamps;
-  el.querySelector('.trewards').textContent = t.rewards;
-  const btn = el.querySelector('.download');
-  btn.disabled = false;
-  btn.onclick = () => {
-    const a = document.createElement('a');
-    const d = new Date();
-    a.href = URL.createObjectURL(new Blob([toCsv(res.cards)], { type: 'text/csv;charset=utf-8' }));
-    a.download = `${c.id}-cards-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
+function tab(name) {
+  document.querySelectorAll('[role=tab]').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
+  document.querySelectorAll('[data-panel]').forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== name));
+  clearMsg();
+  if (name === 'design') openDesign();
 }
+document.querySelectorAll('[role=tab]').forEach((t) => t.addEventListener('click', () => tab(t.dataset.tab)));
+
+async function loadCards() {
+  $('download').disabled = true;
+  const res = await api({ action: 'cafecards', cafe: current.id });
+  if (!res.ok) return;
+  cardsRes = res;
+  const t = res.summary;
+  $('tCustomers').textContent = t.customers;
+  $('tCollecting').textContent = t.collecting;
+  $('tStamps').textContent = t.stamps;
+  $('tRewards').textContent = t.rewards;
+  $('download').disabled = false;
+}
+
+function showCafe(id) {
+  current = cafes.find((c) => c.id === id) || cafes[0];
+  $('cafePick').value = current.id;
+  $('dashName').textContent = current.name;
+  renderPass(document.querySelector('.dashPreview'), current);
+  $('dashPoster').href = `${here}counter.html?c=${encodeURIComponent(current.id)}`;
+  $('joinLink').textContent = `${here}join.html?c=${encodeURIComponent(current.id)}`;
+  document.querySelector('[data-panel=staff] .staffSlot').innerHTML = '';
+  ['tCustomers', 'tCollecting', 'tStamps', 'tRewards'].forEach((k) => { $(k).textContent = '–'; });
+  tab('overview');
+  loadCards();
+}
+$('cafePick').addEventListener('change', (e) => showCafe(e.target.value));
+$('addCafe').addEventListener('click', () => startSetup(true));
+
+let designDraft;
+function openDesign() {
+  designDraft = { ...current, logo: null };
+  const panel = document.querySelector('[data-panel=design]');
+  const preview = () => renderPass(panel.querySelector('.preview'), designDraft);
+  bindBasics(panel.querySelector('.basics'), designDraft, preview);
+  bindLook(panel.querySelector('.look'), designDraft, preview);
+  preview();
+}
+$('saveDesign').addEventListener('click', async (e) => {
+  const err = checkBasics(designDraft);
+  if (err) { say(ERRORS[err]); return; }
+  e.target.disabled = true;
+  const res = await api({ action: 'updatecafe', cafe: current.id, ...cafeBody(designDraft) });
+  e.target.disabled = false;
+  if (!res.ok) { if (res.error !== 'signin') say(ERRORS[res.error] || 'Something went wrong.'); return; }
+  Object.assign(current, res.cafe);
+  $('dashName').textContent = current.name;
+  $('cafePick').querySelector(`option[value="${current.id}"]`).textContent = current.name;
+  renderPass(document.querySelector('.dashPreview'), current);
+  openDesign();
+  say(res.walletSynced === false ? 'Saved. Google Wallet will show it after the next stamp.' : 'Saved. Cards update within a few minutes.', true);
+});
+
+$('newLink').addEventListener('click', async (e) => {
+  if (!confirm(`Make a new staff link for ${current.name}? The old link stops working on every phone.`)) return;
+  e.target.disabled = true;
+  const res = await api({ action: 'newstafflink', cafe: current.id });
+  e.target.disabled = false;
+  if (res.ok) showStaff(document.querySelector('[data-panel=staff] .staffSlot'), res.cafe, res.staffToken);
+  else if (res.error !== 'signin') say(ERRORS[res.error] || 'Something went wrong.');
+});
+
+$('download').addEventListener('click', () => {
+  const a = document.createElement('a');
+  const d = new Date();
+  a.href = URL.createObjectURL(new Blob([toCsv(cardsRes.cards)], { type: 'text/csv;charset=utf-8' }));
+  a.download = `${current.id}-cards-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+
+$('remove').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const code = $('rcode').value.trim();
+  if (!confirm(`Remove card ${code.toUpperCase()}? This can't be undone.`)) return;
+  const res = await api({ action: 'removecard', cafe: current.id, code });
+  if (res.ok) { say('Card removed.', true); $('rcode').value = ''; loadCards(); }
+  else if (res.error !== 'signin') say(ERRORS[res.error] || 'Something went wrong.');
+});
 
 function renderAlerts(alerts) {
   const box = $('alerts');
   box.innerHTML = '';
   if (!alerts) return;
   const card = document.createElement('div');
-  card.className = 'card alert';
+  card.className = 'panel alert';
   const h = document.createElement('h2');
   h.textContent = alerts.length ? `Service alerts (last 7 days): ${alerts.length}` : 'Service alerts: none in the last 7 days';
   card.append(h);
@@ -281,28 +491,26 @@ function renderAlerts(alerts) {
   box.append(card);
 }
 
-async function load() {
+async function load(selectId) {
   const res = await api({ action: 'mycafes' });
   if (!res.ok) { if (res.error !== 'signin') say(ERRORS[res.error] || 'Something went wrong.'); return; }
   $('email').textContent = res.email;
-  $('signin').classList.add('hidden');
-  $('home').classList.remove('hidden');
-  renderAlerts(res.alerts);
-  render(res.cafes);
+  $('signout').classList.remove('hidden');
+  cafes = res.cafes;
+  renderAlerts(res.alerts); // above every view, so an admin without a café still sees them
+  if (!cafes.length) { startSetup(false); return; }
+  const pick = $('cafePick');
+  pick.innerHTML = '';
+  for (const c of cafes) {
+    const o = document.createElement('option');
+    o.value = c.id;
+    o.textContent = c.name;
+    pick.append(o);
+  }
+  pick.classList.toggle('hidden', cafes.length < 2);
+  showView('dash');
+  showCafe(selectId || current?.id);
 }
-
-$('newCafe').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const btn = e.submitter;
-  btn.disabled = true;
-  const res = await api({ action: 'signup', name: $('name').value, target: Number($('target').value) });
-  btn.disabled = false;
-  if (!res.ok) { say(ERRORS[res.error] || 'Something went wrong.'); return; }
-  say(`${res.cafe.name} is ready.`, true);
-  $('name').value = '';
-  await load();
-  showStaff(res.cafe, res.staffToken);
-});
 
 $('signout').addEventListener('click', (e) => { e.preventDefault(); showSignIn(); });
 

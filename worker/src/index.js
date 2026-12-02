@@ -12,9 +12,9 @@ import { D1Store } from './store.js';
 import { GoogleWalletProvider } from './wallet.js';
 import { sha256Hex, randomBytes, verifyGoogleIdToken } from './google.js';
 
-const MAX_BODY = 8 * 1024;
+const MAX_BODY = 300 * 1024; // room for a logo (at most 200 KB, sent as base64)
 
-export function makeDeps(env, overrides = {}) {
+export function makeDeps(env, overrides = {}, publicBase = '') {
   const pages = (env.PAGES_BASE || '').replace(/\/$/, '');
   return {
     store: D1Store(env.DB),
@@ -29,7 +29,7 @@ export function makeDeps(env, overrides = {}) {
     newSecret: () => base32Encode(randomBytes(20)),
     sha256Hex,
     verifyIdToken: (token, nonce) => verifyGoogleIdToken(token, nonce, { clientId: env.GOOGLE_CLIENT_ID }),
-    config: { adminEmails: (env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean) },
+    config: { publicBase, adminEmails: (env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean) },
     ...overrides,
   };
 }
@@ -78,9 +78,18 @@ async function internal(req, env, url, deps) {
 export default {
   async fetch(req, env, ctx, overrides) {
     const url = new URL(req.url);
-    const deps = makeDeps(env, overrides);
+    const deps = makeDeps(env, overrides, url.origin);
     try {
       if (url.pathname.startsWith('/internal/')) return await internal(req, env, url, deps);
+
+      // Café logos for Google Wallet and the pages. Versioned links, so they can be cached for long.
+      const logo = url.pathname.match(/^\/logo\/([a-z0-9-]{2,40})\.png$/);
+      if (logo && req.method === 'GET') {
+        const bytes = await deps.store.getLogo(logo[1]);
+        if (!bytes) return new Response('not found', { status: 404 });
+        const type = bytes[0] === 0xff ? 'image/jpeg' : 'image/png';
+        return new Response(bytes, { headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=31536000, immutable', 'Access-Control-Allow-Origin': '*' } });
+      }
 
       const headers = corsHeaders(req, env);
       if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });

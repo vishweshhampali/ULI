@@ -22,6 +22,7 @@ async function mockApi(page, reply) {
   return requests;
 }
 
+const INFO = { ok: true, cafe: { id: 'cafe-a', name: 'Bean Bar', target: 8, reward: 'Free coffee', color: '#1e6b52', logoUrl: null } };
 const card = (count, target = 9) => ({ shortCode: SHORT, count, target, full: count >= target });
 
 test.describe('stamp page', () => {
@@ -148,16 +149,25 @@ test.describe('stamp page', () => {
 
 test.describe('join page', () => {
   test('one tap creates a card and opens the save link', async ({ page }) => {
-    const requests = await mockApi(page, () => ({ ok: true, link: 'http://localhost:4173/style.css?saved' }));
+    const requests = await mockApi(page, (b) => (b.action === 'cafeinfo' ? INFO : { ok: true, link: 'http://localhost:4173/style.css?saved' }));
     await page.goto('/join.html?c=cafe-a');
-    expect(requests).toHaveLength(0); // no card is created just by opening the page
+    await expect(page.getByRole('heading', { name: 'Bean Bar stamp card' })).toBeVisible();
+    expect(requests.filter((r) => r.action === 'join')).toHaveLength(0); // no card is created just by opening the page
     await page.getByRole('button', { name: 'Add to Google Wallet' }).click();
     await expect(page).toHaveURL(/saved$/);
-    expect(requests).toEqual([{ action: 'join', cafe: 'cafe-a' }]);
+    expect(requests.filter((r) => r.action === 'join')).toEqual([{ action: 'join', cafe: 'cafe-a' }]);
+  });
+
+  test("shows the café's name, reward and colour", async ({ page }) => {
+    await mockApi(page, () => INFO);
+    await page.goto('/join.html?c=cafe-a');
+    await expect(page.locator('#offer')).toHaveText('Collect 8 stamps, get Free coffee.');
+    await expect(page.getByRole('button', { name: 'Add to Google Wallet' })).toHaveCSS('background-color', 'rgb(30, 107, 82)');
   });
 
   test('a second scan on the same phone points to the existing card instead of making another', async ({ page }) => {
-    const requests = await mockApi(page, () => ({ ok: true, link: 'http://localhost:4173/style.css?saved' }));
+    const all = await mockApi(page, (b) => (b.action === 'cafeinfo' ? INFO : { ok: true, link: 'http://localhost:4173/style.css?saved' }));
+    const requests = { get length() { return all.filter((r) => r.action === 'join').length; } };
     await page.goto('/join.html?c=cafe-a');
     await page.getByRole('button', { name: 'Add to Google Wallet' }).click();
     await expect(page).toHaveURL(/saved$/);
@@ -172,14 +182,15 @@ test.describe('join page', () => {
     await page.getByRole('button', { name: 'I deleted or lost it' }).click();
     await page.getByRole('button', { name: 'Add to Google Wallet' }).click();
     await expect(page).toHaveURL(/saved$/);
-    expect(requests).toHaveLength(2);
+    expect(requests.length).toBe(2);
   });
 
   test('explains an unknown café', async ({ page }) => {
     await mockApi(page, () => ({ ok: false, error: 'unknown_cafe' }));
     await page.goto('/join.html?c=nope');
-    await page.getByRole('button', { name: 'Add to Google Wallet' }).click();
+    // Said straight away, before anyone taps.
     await expect(page.getByText('This QR code is not set up')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add to Google Wallet' })).toBeDisabled();
   });
 
   test('links to the privacy page, which promises no tracking', async ({ page }) => {
@@ -195,8 +206,11 @@ test.describe('join page', () => {
   });
 });
 
-test('counter page renders a QR code for the join link', async ({ page }) => {
+test('counter poster: QR code for the join link, with the café branding', async ({ page }) => {
+  await mockApi(page, () => INFO);
   await page.goto('/counter.html?c=cafe-a');
+  await expect(page.locator('#name')).toHaveText('Bean Bar');
+  await expect(page.locator('#offer')).toHaveText('Collect 8 stamps, get Free coffee.');
   await expect(page.locator('#qr svg')).toBeVisible();
   await expect(page.locator('#url')).toHaveText('http://localhost:4173/join.html?c=cafe-a');
 });
@@ -226,13 +240,13 @@ test.describe('café owner page', () => {
     expect(requests).toHaveLength(0);
   });
 
-  test('sign up a café: shows the staff link once, as a QR code', async ({ page }) => {
+  test('set-up wizard: café, card design with preview, staff QR, poster, then the dashboard', async ({ page }) => {
     await signedIn(page);
     let cafes = [];
     const requests = await mockApi(page, (b) => {
       if (b.action === 'mycafes') return { ok: true, email: 'owner@example.com', cafes };
       if (b.action === 'signup') {
-        cafes = [{ id: 'corner-cafe-ab12c', name: b.name, target: b.target }];
+        cafes = [{ id: 'corner-cafe-ab12c', name: b.name, target: b.target, reward: b.reward, color: b.color, logoUrl: null }];
         return { ok: true, cafe: cafes[0], staffToken: 'TOKEN123' };
       }
       if (b.action === 'cafecards') return { ok: true, summary: { customers: 0, collecting: 0, stamps: 0, rewards: 0 }, cards: [] };
@@ -243,41 +257,70 @@ test.describe('café owner page', () => {
     await expect(page.getByText('owner@example.com')).toBeVisible();
     expect(requests[0]).toEqual({ action: 'mycafes', idToken: 'IDTOKEN', nonce: 'nn' });
 
+    // Step 1: no café yet, so the wizard opens. Missing reward is caught before sending anything.
+    await expect(page.getByText('Step 1 of 4')).toBeVisible();
     await page.getByLabel('Café name').fill('Corner Café');
-    await page.getByLabel('Stamps for a reward').fill('8');
-    await page.getByRole('button', { name: 'Create stamp card' }).click();
+    await page.getByRole('button', { name: 'Next: your card' }).click();
+    await expect(page.locator('#msg')).toContainText('describe the reward');
+    await page.getByLabel('The reward').fill('Free coffee');
+    await page.getByRole('button', { name: '8', exact: true }).click();
+    await page.getByRole('button', { name: 'Next: your card' }).click();
+
+    // Step 2: colour changes the live preview.
+    await expect(page.getByText('Step 2 of 4')).toBeVisible();
+    await page.getByRole('button', { name: 'Colour #1d4e89' }).click();
+    const preview = page.locator('#step2 .pass');
+    await expect(preview).toHaveCSS('background-color', 'rgb(29, 78, 137)');
+    await expect(preview.locator('.pass-title')).toHaveText('Corner Café stamp card');
+    await expect(preview).toContainText('Free coffee');
+    await expect(preview).toContainText('3 / 8');
+    await page.getByRole('button', { name: 'Create my stamp card' }).click();
+    expect(requests.find((r) => r.action === 'signup')).toMatchObject({ name: 'Corner Café', reward: 'Free coffee', target: 8, color: '#1d4e89', idToken: 'IDTOKEN' });
+
+    // Step 3: staff link once, as a QR code.
+    await expect(page.getByText('Step 3 of 4')).toBeVisible();
     await expect(page.locator('#staffLink')).toHaveText('http://localhost:4173/stamp.html#c=corner-cafe-ab12c&k=TOKEN123');
     await expect(page.locator('#staffQr svg')).toBeVisible();
-    expect(requests.find((r) => r.action === 'signup')).toMatchObject({ name: 'Corner Café', target: 8, idToken: 'IDTOKEN' });
-    await expect(page.getByRole('link', { name: 'Counter QR poster' })).toHaveAttribute('href', 'http://localhost:4173/counter.html?c=corner-cafe-ab12c');
-    await expect(page.getByRole('button', { name: 'Download cards (spreadsheet)' })).toBeEnabled();
-
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.getByRole('button', { name: 'Copy link' }).click();
     await expect(page.getByRole('button', { name: 'Copied ✓' })).toBeVisible();
+    await page.getByRole('button', { name: 'Next: counter poster' }).click();
+    await expect(page.locator('#staffLink')).toHaveCount(0); // the secret is gone from the page
 
-    await page.getByRole('button', { name: "I've opened it on the shop phone" }).click();
-    await expect(page.locator('#staffBox')).toBeHidden();
-    await expect(page.locator('#msg')).toContainText('Staff phone set up');
-    await expect(page.locator('#staffLink')).toHaveText('');
+    // Step 4: poster, then the dashboard.
+    await expect(page.locator('#posterLink')).toHaveAttribute('href', 'http://localhost:4173/counter.html?c=corner-cafe-ab12c');
+    await page.getByRole('button', { name: 'Go to my dashboard' }).click();
+    await expect(page.locator('#dashName')).toHaveText('Corner Café');
+    await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
   });
 
-  test('shows totals, downloads the cards as a spreadsheet file, removes a card', async ({ page }) => {
+  test('dashboard: totals, card design save, download, remove a card', async ({ page }) => {
     await signedIn(page);
+    const cafe = { id: 'corner-cafe-ab12c', name: 'Corner Café', target: 9, reward: 'Free coffee', color: '#5b3a29', logoUrl: null };
     const cards = [
       { code: 'ABCD-EFGH', customer: 'P1P1P1', count: 9, redeemed: true, lastStampAt: Date.parse('2026-11-30T10:05:00') },
       { code: 'JKMN-PQRS', customer: 'P1P1P1', count: 2, redeemed: false, lastStampAt: Date.parse('2026-12-01T08:00:00') },
     ];
     const requests = await mockApi(page, (b) => ({
-      mycafes: { ok: true, email: 'owner@example.com', cafes: [{ id: 'corner-cafe-ab12c', name: 'Corner Café', target: 9 }] },
+      mycafes: { ok: true, email: 'owner@example.com', cafes: [cafe] },
       cafecards: { ok: true, summary: { customers: 1, collecting: 1, stamps: 11, rewards: 1 }, cards },
       removecard: { ok: true, removed: 2 },
+      updatecafe: { ok: true, walletSynced: true, cafe: { ...cafe, name: b.name, reward: b.reward, target: b.target, color: b.color } },
     })[b.action]);
     await page.goto('/start.html#id_token=IDTOKEN&state=st');
-    await expect(page.locator('.tstamps')).toHaveText('11');
-    await expect(page.locator('.trewards')).toHaveText('1');
+    await expect(page.locator('#tStamps')).toHaveText('11');
+    await expect(page.locator('#tRewards')).toHaveText('1');
     await expect(page.locator('#alerts')).toBeEmpty(); // not an admin
 
+    await page.getByRole('tab', { name: 'Design' }).click();
+    await page.getByLabel('The reward').fill('Free cake');
+    await expect(page.locator('[data-panel=design] .pass')).toContainText('Free cake');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.locator('#msg')).toContainText('Saved');
+    expect(requests.find((r) => r.action === 'updatecafe')).toMatchObject({ cafe: 'corner-cafe-ab12c', reward: 'Free cake', target: 9 });
+    expect(requests.find((r) => r.action === 'updatecafe')).not.toHaveProperty('logo'); // logo only sent when changed
+
+    await page.getByRole('tab', { name: 'Customers' }).click();
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: 'Download cards (spreadsheet)' }).click(),
@@ -291,11 +334,13 @@ test.describe('café owner page', () => {
     ]);
 
     page.once('dialog', (d) => d.accept());
-    await page.getByText("Remove a customer's card").click();
     await page.getByPlaceholder('ABCD-EFGH').fill('jkmn-pqrs');
     await page.getByRole('button', { name: 'Remove card' }).click();
     await expect(page.locator('#msg')).toHaveText('Card removed.');
     expect(requests.find((r) => r.action === 'removecard')).toMatchObject({ cafe: 'corner-cafe-ab12c', code: 'jkmn-pqrs', idToken: 'IDTOKEN' });
+
+    await page.getByRole('tab', { name: 'Staff' }).click();
+    await expect(page.getByRole('button', { name: 'Make a new staff link' })).toBeVisible();
   });
 
   test('admin accounts see service alerts', async ({ page }) => {
@@ -324,4 +369,12 @@ test('the stamp page treats "in progress" as not confirmed and retries the same 
   await page.getByRole('button', { name: 'Confirm stamp' }).click();
   await expect(page.locator('#resultMsg')).toHaveText('Stamped.', { timeout: 10_000 });
   expect(new Set(requests.map((r) => r.req)).size).toBe(1);
+});
+
+test('landing page: pitch, demo card and Start free', async ({ page }) => {
+  await page.goto('/index.html');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Google Wallet');
+  await expect(page.locator('#demo .pass')).toContainText('Corner Café stamp card');
+  await page.getByRole('button', { name: 'Start free' }).first().click();
+  await expect(page).toHaveURL(/start\.html$/);
 });
