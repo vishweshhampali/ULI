@@ -508,6 +508,14 @@ describe('GoogleWalletProvider', () => {
   });
 });
 
+it('a missing Wallet key breaks only Wallet calls, not the pages or the rest of the API', async () => {
+  const env = { DB: fakeD1() };
+  const res = await worker.fetch(new Request('https://w.example/api', { method: 'POST', body: '{"action":"cafeinfo","cafe":"x"}' }), env, {});
+  expect(await res.json()).toEqual({ ok: false, error: 'unknown_cafe' });
+  const w = GoogleWalletProvider({ issuerId: '1', saKeyJson: undefined, fetchFn: async () => new Response('{}') });
+  await expect(w.setupCafe({ id: 'a', name: 'A', target: 3 })).rejects.toThrow('SA_KEY_JSON');
+});
+
 describe('Google sign-in token check', () => {
   const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' };
   const fetchFn = async () => new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });

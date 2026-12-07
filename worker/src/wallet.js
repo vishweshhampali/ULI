@@ -20,13 +20,22 @@ const SCOPE = 'https://www.googleapis.com/auth/wallet_object.issuer';
 const tokenCache = new Map();
 
 export function GoogleWalletProvider(config) {
-  const sa = JSON.parse(config.saKeyJson);
+  // Read the key only when a Wallet call needs it, so pages and other requests work without it.
+  let saCache;
+  const account = () => {
+    if (!saCache) {
+      if (!config.saKeyJson) throw new Error('Wallet key (SA_KEY_JSON) is not set');
+      saCache = JSON.parse(config.saKeyJson);
+    }
+    return saCache;
+  };
   const issuer = config.issuerId;
   const fetchFn = config.fetchFn || fetch;
   let keyPromise;
-  const key = () => (keyPromise ||= importPrivateKey(sa.private_key));
+  const key = () => (keyPromise ||= importPrivateKey(account().private_key));
 
   async function token() {
+    const sa = account();
     const hit = tokenCache.get(sa.client_email);
     if (hit && hit.until > Date.now()) return hit.token;
     const now = Math.floor(Date.now() / 1000);
@@ -100,7 +109,7 @@ export function GoogleWalletProvider(config) {
         barcode: barcode(card),
       }), 'createPass');
       const jwt = await signJwt({
-        iss: sa.client_email,
+        iss: account().client_email,
         aud: 'google',
         typ: 'savetowallet',
         origins: [],

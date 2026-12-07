@@ -80,8 +80,9 @@ async function internal(req, env, url, deps) {
 export default {
   async fetch(req, env, ctx, overrides) {
     const url = new URL(req.url);
-    const deps = makeDeps(env, overrides, url.origin);
+    let deps;
     try {
+      deps = makeDeps(env, overrides, url.origin);
       if (url.pathname.startsWith('/internal/')) return await internal(req, env, url, deps);
 
       // Café logos for Google Wallet and the pages. Versioned links, so they can be cached for long.

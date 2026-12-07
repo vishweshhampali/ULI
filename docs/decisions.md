@@ -200,3 +200,7 @@ Cloudflare Workers + D1 for the live backend.
   the Worker's full `/api` address (allowed origin `vishweshhampali.github.io`). `POST /` still answers as the API
   for pages opened before the move. Both go once everything points at the new address (or the domain).
 - `PAGES_BASE` (stamp-grid pictures and default logo on passes) now points at the Worker.
+- **Worker renamed to `comeagain`** (2026-12-07): `https://comeagain.vishweshhampali.workers.dev`. Cloudflare makes a
+  rename a new Worker with the same database; its secrets are set again. The old `stamp-card` Worker keeps running
+  until passes and links no longer point at it, then is deleted. The Wallet key is now read only when a Wallet call
+  needs it, so a missing key breaks Wallet calls, not the pages.
