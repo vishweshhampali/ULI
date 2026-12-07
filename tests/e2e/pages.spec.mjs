@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { API_URL } from '../../web/config.js';
-
-const isApi = (url) => url.href.startsWith(API_URL);
+// Pages call the API on their own address, at /api.
+const isApi = (url) => url.pathname === '/api';
 
 const CARD = '7K3QW9XBDFGHJKMNPQRSTVWXYZ';
 const SHORT = '7K3Q-W9XB';

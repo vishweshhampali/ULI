@@ -437,12 +437,15 @@ describe('HTTP and internal endpoints', () => {
   const auth = { Authorization: 'Bearer svc-secret' };
 
   it('answers the pages with CORS only for allowed origins', async () => {
-    const ok = await s.http('/', { method: 'POST', headers: { Origin: 'https://pages.example' }, body: '{"action":"join","cafe":"x"}' });
+    const ok = await s.http('/api', { method: 'POST', headers: { Origin: 'https://pages.example' }, body: '{"action":"join","cafe":"x"}' });
     expect(ok.headers.get('Access-Control-Allow-Origin')).toBe('https://pages.example');
     expect(await ok.json()).toEqual({ ok: false, error: 'unknown_cafe' });
-    const other = await s.http('/', { method: 'POST', headers: { Origin: 'https://evil.example' }, body: '{}' });
+    const other = await s.http('/api', { method: 'POST', headers: { Origin: 'https://evil.example' }, body: '{}' });
     expect(other.headers.get('Access-Control-Allow-Origin')).toBeNull();
-    expect((await s.http('/', { method: 'POST', body: '{nope' })).status).toBe(400);
+    expect((await s.http('/api', { method: 'POST', body: '{nope' })).status).toBe(400);
+    expect((await s.http('/nothing-here')).status).toBe(404);
+    // The old address still answers, for pages opened before the move.
+    expect(await (await s.http('/', { method: 'POST', body: '{"action":"join","cafe":"x"}' })).json()).toEqual({ ok: false, error: 'unknown_cafe' });
   });
 
   it('internal endpoints need the service secret, and only import exists', async () => {

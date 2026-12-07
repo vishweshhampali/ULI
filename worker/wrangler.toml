@@ -1,4 +1,5 @@
-# Cloudflare Worker for the stamp card. Deploy: npm run worker:deploy
+# Comeagain on Cloudflare: the web pages (web/) and the backend (/api) from one Worker.
+# Deploy: npm run worker:deploy
 # Secrets are set with `npx wrangler secret put NAME` and never stored here:
 #   SA_KEY_JSON      Google service-account key JSON (Wallet)
 #   SERVICE_SECRET   only for the one-time import from Apps Script (can be deleted afterwards)
@@ -12,9 +13,17 @@ preview_urls = false
 
 [vars]
 ISSUER_ID = "3388000000023237736"
-PAGES_BASE = "https://vishweshhampali.github.io/ULI/web"
-ALLOWED_ORIGINS = "https://vishweshhampali.github.io"
+PAGES_BASE = "https://stamp-card.vishweshhampali.workers.dev"   # where the pages and pass pictures are served
+ALLOWED_ORIGINS = "https://vishweshhampali.github.io"   # the old GitHub Pages copy, still calling /api during the move
 GOOGLE_CLIENT_ID = "668862993776-97p5nm111ivmagh8q76v5qp91e8e463k.apps.googleusercontent.com"   # OAuth client ID for café sign-in (set after creating it)
+
+# The web pages. Files are served directly; only these paths run the Worker code.
+# html_handling "none" keeps addresses like /start.html exactly as they are (Google sign-in needs that).
+[assets]
+directory = "../web"
+binding = "ASSETS"
+html_handling = "none"
+run_worker_first = ["/api", "/api/*", "/logo/*", "/internal/*"]
 
 [[d1_databases]]
 binding = "DB"

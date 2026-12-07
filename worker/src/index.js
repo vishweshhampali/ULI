@@ -1,6 +1,8 @@
 /**
  * Cloudflare Worker: the live backend.
- *   POST /            public API for the web pages (join, stamp, redeem, signup, …)
+ *   POST /api         public API for the web pages (join, stamp, redeem, signup, …)
+ *   GET /logo/<id>.png café logos
+ *   everything else   the web pages in web/, served by Cloudflare as static assets
  *   /internal/import  one-time copy of cafés and cards from the old Apps Script Sheet (Bearer SERVICE_SECRET)
  *   cron (hourly)     housekeeping
  *
@@ -91,10 +93,21 @@ export default {
         return new Response(bytes, { headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=31536000, immutable', 'Access-Control-Allow-Origin': '*' } });
       }
 
+      // Pages are static assets. Requests reach this code only when no file matches,
+      // so "/" is answered with the landing page here.
+      // POST / is the API's old address: pages opened before the move still use it.
+      const isApi = url.pathname === '/api' || (url.pathname === '/' && req.method !== 'GET' && req.method !== 'HEAD');
+      if (!isApi) {
+        if (env.ASSETS && req.method === 'GET' && url.pathname === '/') {
+          return env.ASSETS.fetch(new Request(new URL('/index.html', url), req));
+        }
+        return new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain' } });
+      }
+
       const headers = corsHeaders(req, env);
       if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
-      if (req.method === 'GET' && url.pathname === '/') return json({ ok: true }, headers);
-      if (req.method !== 'POST' || url.pathname !== '/') return json({ ok: false, error: 'not_found' }, headers, 404);
+      if (req.method === 'GET') return json({ ok: true }, headers);
+      if (req.method !== 'POST') return json({ ok: false, error: 'not_found' }, headers, 404);
       const body = await readJson(req);
       if (!body) return json({ ok: false, error: 'bad_request' }, headers, 400);
       return json(await handleRequest(body, deps), headers);

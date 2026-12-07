@@ -189,3 +189,14 @@ Cloudflare Workers + D1 for the live backend.
   deleted in one D1 batch. Passes already in wallets stay there but stop working. Wallet objects are not expired
   one by one (a Worker request can make only a limited number of outgoing calls).
 - Domain: bought at the end, before launch (human's choice).
+
+## 2026-12-07: Pages moved to Cloudflare
+
+- **One Worker serves everything** at `https://stamp-card.vishweshhampali.workers.dev`: the pages in `web/` as
+  static assets, and the backend at `/api` (plus `/logo/*` and `/internal/*`). Pages call `/api` on their own
+  address, so no cross-site requests. `html_handling = "none"` keeps `/start.html` exactly (Google sign-in's
+  redirect address must match).
+- **GitHub Pages stays up during the move**, because printed posters and existing passes point there. Its copy calls
+  the Worker's full `/api` address (allowed origin `vishweshhampali.github.io`). `POST /` still answers as the API
+  for pages opened before the move. Both go once everything points at the new address (or the domain).
+- `PAGES_BASE` (stamp-grid pictures and default logo on passes) now points at the Worker.
