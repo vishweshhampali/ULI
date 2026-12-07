@@ -176,3 +176,16 @@ Cloudflare Workers + D1 for the live backend.
   (as `assets/logo.png`) the pass logo for cafés that have not uploaded their own.
 - Landing page rewritten to be shorter and easier to scan: one headline, two buttons, three steps, six
   reasons, a black pilot-pricing card, and a plain FAQ.
+
+## 2026-12-07: Smoother onboarding
+
+- **Set-up is 5 steps:** café, card design, shop phone, **try it yourself** (the owner scans a QR code with their own
+  phone, adds the card and stamps it with the shop phone), counter poster. The test card counts as a customer and
+  can be removed under Customers.
+- **Table cards:** `counter.html?layout=cards` prints four smaller copies of the poster on one A4 page with cut lines.
+- **Help page** (`help.html`) for owners and staff, linked from the dashboard header and the landing page footer.
+  No contact address yet: it comes with the business email and domain.
+- **Close café** (dashboard → Design): the owner types the café name to confirm; the café and all its cards are
+  deleted in one D1 batch. Passes already in wallets stay there but stop working. Wallet objects are not expired
+  one by one (a Worker request can make only a limited number of outgoing calls).
+- Domain: bought at the end, before launch (human's choice).

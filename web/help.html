@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Help: Comeagain</title>
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<style>
+  body { max-width: 38rem; }
+  nav.toc { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0 1rem; }
+  nav.toc a { border: 1px solid var(--line); border-radius: 2rem; padding: .3rem .8rem; text-decoration: none; font-size: .9rem; }
+  section { margin: 2rem 0; }
+  h2 { border-bottom: 2px solid var(--red); display: inline-block; padding-bottom: .15rem; }
+  details { border-bottom: 1px solid var(--line); padding: .85rem 0; }
+  summary { font-weight: 700; cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 1rem; }
+  summary::after { content: "+"; color: var(--red); font-weight: 800; font-size: 1.2rem; line-height: 1; }
+  details[open] summary::after { content: "–"; }
+  details p, details li { color: #333; }
+  details ol { padding-left: 1.2rem; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="wordmark" href="index.html"><img src="assets/mark.svg" alt="">Comeagain</a>
+  <a href="start.html" class="hint">My dashboard</a>
+</header>
+
+<h1>Help</h1>
+<p>Short answers for café owners and staff.</p>
+<nav class="toc">
+  <a href="#till">At the till</a>
+  <a href="#phone">Shop phone</a>
+  <a href="#customers">Customers</a>
+  <a href="#card">Your card</a>
+  <a href="#account">Your account</a>
+</nav>
+
+<section id="till">
+  <h2>At the till</h2>
+  <details><summary>How do I give a stamp?</summary>
+    <ol>
+      <li>Ask the customer to open their card in Google Wallet.</li>
+      <li>On the shop phone, point the camera at the QR code on their card.</li>
+      <li>Check the code on screen and tap <strong>Confirm stamp</strong>. One tap is one stamp.</li>
+    </ol>
+    <p>The stamp shows on their card within a few seconds.</p></details>
+  <details><summary>The camera won't read the card</summary>
+    <p>Type the 8-character code printed under the customer's QR code (like ABCD-EFGH) into the box below the camera,
+      then tap <strong>Use code</strong>. If the camera shows the wrong side, tap <strong>Switch camera</strong>.</p></details>
+  <details><summary>How do I give the reward?</summary>
+    <p>When a card is full, the shop phone shows <strong>Give reward and reset card</strong>. Tap it, hand over the reward,
+      and the customer's card starts again at zero with a new code. An old screenshot of the card no longer works.</p></details>
+  <details><summary>It says "Already stamped in the last minute"</summary>
+    <p>That card got a stamp less than a minute ago, so no new stamp was added. This stops double taps giving two stamps.</p></details>
+  <details><summary>It says "Not confirmed"</summary>
+    <p>The internet dropped before the answer came back. Tap <strong>Try again</strong>: it is safe, and never stamps twice.</p></details>
+  <details><summary>It says "This card belongs to a different café"</summary>
+    <p>The customer showed a card from another café. Ask them to open your café's card in Google Wallet.</p></details>
+</section>
+
+<section id="phone">
+  <h2>Shop phone</h2>
+  <details><summary>How do I set up a shop phone?</summary>
+    <p>Open the staff link on it once, by scanning the staff QR code from your dashboard. The phone remembers it. Any phone with a camera works.</p></details>
+  <details><summary>Can more than one phone stamp?</summary>
+    <p>Yes. Open the same staff link on each phone. The link is only shown once, so set up all your phones at the same time.
+      Need another phone later? Make a new staff link (dashboard → Staff) and open it on every phone.</p></details>
+  <details><summary>A phone was lost, or someone left</summary>
+    <p>Go to your dashboard → <strong>Staff</strong> → <strong>Make a new staff link</strong>. The old link stops working on every phone
+      straight away. Open the new one on the phones you still use. Customers' cards are not affected.</p></details>
+</section>
+
+<section id="customers">
+  <h2>Customers</h2>
+  <details><summary>How do customers get the card?</summary>
+    <p>They scan your counter poster or table card with their phone camera and tap <strong>Add to Google Wallet</strong>.
+      They never sign up or give their name, number or email.</p></details>
+  <details><summary>What about iPhones?</summary>
+    <p>Google Wallet only for now, so Android phones. Apple Wallet is on the way.</p></details>
+  <details><summary>A customer deleted or lost their card</summary>
+    <p>They can scan the poster again and get a new card. Their old stamps can't be moved across, because we don't know who
+      anyone is. If you like, give them the stamps they had by stamping the new card.</p></details>
+  <details><summary>A customer wants their card removed</summary>
+    <p>Ask for the 8-character code under their QR code. In your dashboard go to <strong>Customers</strong> →
+      <strong>Remove a customer's card</strong>. Their card stops working.</p></details>
+</section>
+
+<section id="card">
+  <h2>Your card</h2>
+  <details><summary>How do I change the reward, colour or logo?</summary>
+    <p>Dashboard → <strong>Design</strong>, make the change and tap <strong>Save changes</strong>. Every customer's card updates within a few minutes.</p></details>
+  <details><summary>What happens if I change the number of stamps?</summary>
+    <p>It applies to every card straight away. A card that already has as many stamps as the new number is full and can take its reward.</p></details>
+  <details><summary>Where's my poster?</summary>
+    <p>Dashboard → <strong>Poster</strong>. Print the A4 poster for the counter, or the table cards (four to a page, cut along the dashed lines).</p></details>
+</section>
+
+<section id="account">
+  <h2>Your account</h2>
+  <details><summary>How do I sign in again?</summary>
+    <p>Go to the <a href="start.html">café sign-in page</a> and sign in with the same Google account. You stay signed in on that device for 30 days.</p></details>
+  <details><summary>Can I see my numbers?</summary>
+    <p>Dashboard → <strong>Overview</strong> for customers, stamps and rewards. <strong>Customers</strong> → <strong>Download cards</strong> gives a spreadsheet.</p></details>
+  <details><summary>How do I close my café?</summary>
+    <p>Dashboard → <strong>Design</strong> → <strong>Close this café</strong>. Type your café's name to confirm. The café and all its cards are deleted for good.</p></details>
+  <details><summary>What do you keep about my customers?</summary>
+    <p>A random card number, the stamp count and the time of the last stamp. Nothing that says who they are. See the <a href="privacy.html">privacy page</a>.</p></details>
+</section>
+</body>
+</html>

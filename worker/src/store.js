@@ -41,6 +41,14 @@ export function D1Store(db) {
       'INSERT INTO cafes (id, name, target, secret_hash, owner_email, reward, color, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       c.id, c.name, c.target, c.secretHash, c.ownerEmail ?? null, c.reward ?? null, c.color ?? null, c.createdAt),
     deleteCafe: (id) => run('DELETE FROM cafes WHERE id = ?', id),
+    /** Closes a café for good: its cards, then the café (with its logo). Returns how many cards went. */
+    closeCafe: async (id) => {
+      const [cards] = await db.batch([
+        db.prepare('DELETE FROM cards WHERE cafe_id = ?').bind(id),
+        db.prepare('DELETE FROM cafes WHERE id = ?').bind(id),
+      ]);
+      return cards.meta.changes;
+    },
     updateCafe: (id, f) => run(
       `UPDATE cafes SET name = COALESCE(?, name), target = COALESCE(?, target), secret_hash = COALESCE(?, secret_hash),
        reward = COALESCE(?, reward), color = COALESCE(?, color) WHERE id = ?`,

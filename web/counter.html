@@ -11,28 +11,55 @@
   .poster { text-align: center; border: 6px solid var(--brand); border-radius: 1.5rem; padding: 1.5rem 1.2rem; background: #fff; }
   .poster h1 { font-size: 2rem; margin: .5rem 0 .2rem; }
   .poster .offer { font-size: 1.4rem; }
-  #qr svg { width: 80%; height: auto; display: block; margin: .5rem auto; }
+  .qr svg { width: 80%; height: auto; display: block; margin: .5rem auto; }
   .poster .small { font-size: 1.05rem; margin: .2rem 0; }
   .wallet { display: inline-block; margin-top: .5rem; padding: .35rem .8rem; border-radius: 2rem; background: var(--brand); color: var(--brand-ink); font-weight: 600; }
+  .toolbar { display: flex; gap: .5rem; margin: 1rem 0; }
+  .toolbar a { flex: 1; }
+
+  /* Table cards: four smaller copies on one A4 page, cut along the dashed lines. */
+  .sheet.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px dashed #bbb; }
+  .sheet.cards .poster { border-width: 4px; border-radius: 1rem; margin: .6rem; padding: .8rem .6rem; outline: 1px dashed #bbb; outline-offset: .6rem; }
+  .sheet.cards .poster h1 { font-size: 1.2rem; }
+  .sheet.cards .poster .offer { font-size: .95rem; margin-bottom: .4rem; }
+  .sheet.cards .brandhead img, .sheet.cards .brandhead .initial { width: 3rem; height: 3rem; font-size: 1.3rem; }
+  .sheet.cards .poster .small { font-size: .8rem; }
+  .sheet.cards .wallet { font-size: .75rem; }
+  .sheet.cards .powered { display: none; }
+  body.wide { max-width: 50rem; }
+
   @media print {
-    .no-print { display: none; }
+    @page { size: A4; margin: 10mm; }
+    .no-print { display: none !important; }
     body { max-width: none; background: #fff; padding: 0; }
-    .poster { border-width: 10px; min-height: 95vh; display: flex; flex-direction: column; justify-content: center; }
+    .sheet:not(.cards) .poster { border-width: 10px; min-height: 95vh; display: flex; flex-direction: column; justify-content: center; }
+    .sheet.cards { border: 0; height: 277mm; grid-template-rows: 1fr 1fr; }
+    .sheet.cards .poster { display: flex; flex-direction: column; justify-content: center; }
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   }
 </style>
 </head>
 <body>
-<div class="poster">
-  <div class="brandhead"><div id="logo" class="initial">☕</div></div>
-  <h1 id="name">Collect stamps</h1>
-  <p id="offer" class="offer"></p>
-  <div id="qr"></div>
-  <p class="small"><strong>Scan with your phone camera</strong></p>
-  <p class="small">No app. No sign-up. Nothing personal asked.</p>
-  <span class="wallet">Add to Google Wallet</span>
-  <p class="powered" style="margin-top:1rem"><a><img src="assets/mark.svg" alt="">Comeagain</a></p>
+<div class="toolbar no-print">
+  <a id="posterTab"><button type="button" class="secondary">Poster (A4)</button></a>
+  <a id="cardsTab"><button type="button" class="secondary">Table cards (4 per A4)</button></a>
 </div>
+
+<div id="sheet" class="sheet"></div>
+
+<template id="posterTpl">
+  <div class="poster">
+    <div class="brandhead"><div class="initial logo">☕</div></div>
+    <h1 class="name">Collect stamps</h1>
+    <p class="offer"></p>
+    <div class="qr"></div>
+    <p class="small"><strong>Scan with your phone camera</strong></p>
+    <p class="small">No app. No sign-up. Nothing personal asked.</p>
+    <span class="wallet">Add to Google Wallet</span>
+    <p class="powered" style="margin-top:1rem"><a><img src="assets/mark.svg" alt="">Comeagain</a></p>
+  </div>
+</template>
+
 <p class="no-print muted">Link: <span id="url"></span></p>
 <button class="no-print" onclick="print()">Print</button>
 
@@ -41,35 +68,53 @@ import qrcode from './vendor/qrcode.mjs';
 import { call } from './api.js';
 import { applyTheme } from './brand.js';
 
-const cafe = new URLSearchParams(location.search).get('c') || '';
+const params = new URLSearchParams(location.search);
+const cafe = params.get('c') || '';
+const cards = params.get('layout') === 'cards';
 const joinUrl = new URL(`join.html?c=${encodeURIComponent(cafe)}`, location.href).href;
 document.getElementById('url').textContent = joinUrl;
+
+const base = `counter.html?c=${encodeURIComponent(cafe)}`;
+document.getElementById('posterTab').href = base;
+document.getElementById('cardsTab').href = `${base}&layout=cards`;
+document.querySelector(cards ? '#cardsTab button' : '#posterTab button').className = '';
 
 const qr = qrcode(0, 'M');
 qr.addData(joinUrl);
 qr.make();
-document.getElementById('qr').innerHTML = qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true });
+const qrSvg = qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true });
+
+const sheet = document.getElementById('sheet');
+sheet.classList.toggle('cards', cards);
+document.body.classList.toggle('wide', cards);
+for (let i = 0; i < (cards ? 4 : 1); i++) {
+  const p = document.getElementById('posterTpl').content.firstElementChild.cloneNode(true);
+  p.querySelector('.qr').innerHTML = qrSvg;
+  sheet.append(p);
+}
 
 // Café name, logo, colour and reward. The QR code works without them.
 call({ action: 'cafeinfo', cafe }).then((res) => {
   if (!res.ok) return;
   const c = res.cafe;
   applyTheme(c.color);
-  document.title = `${c.name} poster`;
-  document.getElementById('name').textContent = c.name;
-  const offer = document.getElementById('offer');
-  offer.textContent = `Collect ${c.target} stamps, get `;
-  const b = document.createElement('b');
-  b.textContent = c.reward;
-  offer.append(b, '.');
-  const logo = document.getElementById('logo');
-  if (c.logoUrl) {
-    const img = document.createElement('img');
-    img.src = c.logoUrl;
-    img.alt = c.name;
-    logo.replaceWith(img);
-  } else {
-    logo.textContent = c.name.trim().charAt(0).toUpperCase();
+  document.title = `${c.name} ${cards ? 'table cards' : 'poster'}`;
+  for (const p of sheet.querySelectorAll('.poster')) {
+    p.querySelector('.name').textContent = c.name;
+    const offer = p.querySelector('.offer');
+    offer.textContent = `Collect ${c.target} stamps, get `;
+    const b = document.createElement('b');
+    b.textContent = c.reward;
+    offer.append(b, '.');
+    const logo = p.querySelector('.logo');
+    if (c.logoUrl) {
+      const img = document.createElement('img');
+      img.src = c.logoUrl;
+      img.alt = c.name;
+      logo.replaceWith(img);
+    } else {
+      logo.textContent = c.name.trim().charAt(0).toUpperCase();
+    }
   }
 });
 </script>

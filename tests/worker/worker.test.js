@@ -169,6 +169,26 @@ describe('stay signed in (owner sessions)', () => {
   });
 });
 
+describe('closing a café', () => {
+  it('needs the owner and the exact café name, then deletes the café and every card', async () => {
+    const s = setup();
+    const cafe = await s.signup('Corner Cafe', 3);
+    const other = await s.signup('Other Cafe', 3, OTHER);
+    await s.join(cafe.cafe.id); await s.join(cafe.cafe.id); await s.join(other.cafe.id);
+    const close = (confirmName, email = OWNER) => s.call({ action: 'closecafe', idToken: idToken(email), nonce: NONCE, cafe: cafe.cafe.id, confirmName });
+
+    expect(await close('Corner Cafe', OTHER)).toEqual({ ok: false, error: 'not_yours' });
+    expect(await close('Corner')).toEqual({ ok: false, error: 'confirm_name' });
+    expect(rows(s, 'SELECT * FROM cafes')).toHaveLength(2);
+
+    expect(await close('  corner   cafe ')).toEqual({ ok: true, removed: 2 });
+    expect(rows(s, 'SELECT id FROM cafes')).toEqual([{ id: other.cafe.id }]);
+    expect(rows(s, 'SELECT cafe_id FROM cards')).toEqual([{ cafe_id: other.cafe.id }]);
+    expect(await s.call({ action: 'join', cafe: cafe.cafe.id })).toEqual({ ok: false, error: 'unknown_cafe' });
+    expect(await cafe.staff('ABCD-EFGH')).toEqual({ ok: false, error: 'unauthorised' });
+  });
+});
+
 describe('café branding', () => {
   let s;
   beforeEach(() => { s = setup(); });

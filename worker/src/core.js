@@ -120,6 +120,7 @@ export async function handleRequest(body, deps) {
     case 'cafeinfo': return cafeInfo(body, d);
     case 'login': return login(body, d);
     case 'logout': return logout(body, d);
+    case 'closecafe': return closeCafe(body, d);
     default: return { ok: false, error: 'unknown_action' };
   }
 }
@@ -459,4 +460,17 @@ async function newStaffLink(body, deps) {
   const secret = deps.newSecret();
   await deps.store.updateCafe(cafe.id, { secretHash: await deps.sha256Hex(secret) });
   return { ok: true, cafe: ownerView(cafe, deps), staffToken: secret };
+}
+
+/**
+ * The owner closes the café: every card and the café's settings are deleted. They must type
+ * the café's name to confirm. Passes already in customers' wallets stay there but stop working.
+ */
+async function closeCafe(body, deps) {
+  const { cafe, error } = await ownedCafe(body, deps);
+  if (error) return { ok: false, error };
+  const typed = String(body.confirmName || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (typed !== cafe.name.toLowerCase()) return { ok: false, error: 'confirm_name' };
+  const removed = await deps.store.closeCafe(cafe.id);
+  return { ok: true, removed };
 }
