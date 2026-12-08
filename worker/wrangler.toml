@@ -15,7 +15,7 @@ preview_urls = false
 ISSUER_ID = "3388000000023237736"
 PAGES_BASE = "https://comeagain.vishweshhampali.workers.dev"   # where the pages and pass pictures are served
 ALLOWED_ORIGINS = "https://vishweshhampali.github.io"   # the old GitHub Pages copy, still calling /api during the move
-GOOGLE_CLIENT_ID = "668862993776-97p5nm111ivmagh8q76v5qp91e8e463k.apps.googleusercontent.com"   # OAuth client ID for café sign-in (set after creating it)
+GOOGLE_CLIENT_ID = "668862993776-e2ppkh4b0co3bba5d2t41kbdvunv5dse.apps.googleusercontent.com"   # OAuth client ID for café sign-in (set after creating it)
 
 # The web pages. Files are served directly; only these paths run the Worker code.
 # html_handling "none" keeps addresses like /start.html exactly as they are (Google sign-in needs that).
