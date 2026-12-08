@@ -441,6 +441,23 @@ test('landing page: pitch, demo card and Start free', async ({ page }) => {
   await expect(page).toHaveURL(/start\.html$/);
 });
 
+test('landing page: pricing section, and terms linked from the footer', async ({ page }) => {
+  await page.goto('/index.html');
+  const pricing = page.locator('#pricing');
+  await expect(pricing).toContainText('Free');
+  await expect(pricing).toContainText('30 days');
+  await expect(pricing.getByRole('button', { name: 'Start free' })).toBeVisible();
+  await page.locator('footer').getByRole('link', { name: 'Terms' }).click();
+  await expect(page).toHaveURL(/terms\.html$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Terms for cafés');
+  await expect(page.getByRole('link', { name: 'privacy page' })).toHaveAttribute('href', 'privacy.html');
+});
+
+test('sign-in screen links to the terms', async ({ page }) => {
+  await page.goto('/start.html');
+  await expect(page.getByRole('link', { name: 'terms for cafés' })).toHaveAttribute('href', 'terms.html');
+});
+
 test('table cards: four copies on one page, each with the QR code and branding', async ({ page }) => {
   await mockApi(page, () => INFO);
   await page.goto('/counter.html?c=cafe-a&layout=cards');

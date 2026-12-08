@@ -204,3 +204,8 @@ Cloudflare Workers + D1 for the live backend.
   rename a new Worker with the same database; its secrets are set again. The old `stamp-card` Worker keeps running
   until passes and links no longer point at it, then is deleted. The Wallet key is now read only when a Wallet call
   needs it, so a missing key breaks Wallet calls, not the pages.
+
+## Terms for cafés and pricing (2026-12-08)
+- `web/terms.html`: short, plain terms for cafés. Free in pilot; at least 30 days' notice before any price, nothing charged unless the café chooses to continue; café owns its data and can download it and close at any time; service provided as is. No governing-law clause or business address yet: add both once the business is registered.
+- Landing page has a Pricing section (Free pilot, flat price per café, no per-customer fees). The actual price is not published until decided.
+- Sign-in screen says signing in means agreeing to the terms. Contact for now is GitHub issues; switch to a business email with the domain.

@@ -33,6 +33,9 @@
   .price .big { font-size: 2.6rem; font-weight: 900; letter-spacing: -.03em; line-height: 1; margin: .2rem 0 .6rem; }
   .price p { color: #d0d0d0; }
   .price button { margin-top: .8rem; }
+  .incl { padding: 0; margin: .9rem 0 .2rem; }
+  .incl li { list-style: none; padding: .3rem 0 .3rem 1.5rem; position: relative; color: #fff; }
+  .incl li::before { content: ""; position: absolute; left: .1rem; top: .65rem; width: .8rem; height: .4rem; border-left: 3px solid #ff5a52; border-bottom: 3px solid #ff5a52; transform: rotate(-45deg); }
   details { border-bottom: 1px solid var(--line); padding: .9rem 0; }
   summary { font-weight: 700; cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 1rem; }
   summary::after { content: "+"; color: var(--red); font-weight: 800; font-size: 1.2rem; line-height: 1; }
@@ -84,13 +87,28 @@
   </ul>
 </section>
 
-<section>
+<section id="pricing">
+  <p class="eyebrow">Pricing</p>
+  <h2>One café, one simple price</h2>
   <div class="price">
     <p class="eyebrow">Pilot</p>
     <div class="big">Free</div>
-    <p>Unlimited customers and stamps while we're in pilot. Tell us what it's worth once it's earned its place at your counter.</p>
+    <p>Everything included while we're in pilot. Tell us what it's worth once it's earned its place at your counter.</p>
+    <ul class="incl">
+      <li>Unlimited customers, stamps and rewards</li>
+      <li>Your logo, colour and reward on the card</li>
+      <li>Poster and table cards to print</li>
+      <li>Stamp from any phone, on as many phones as you like</li>
+      <li>Dashboard and spreadsheet download</li>
+    </ul>
     <a href="start.html"><button>Start free</button></a>
   </div>
+  <ul class="points">
+    <li><b>No card details to start</b><span>Sign in with Google and set up. Nothing to pay during the pilot.</span></li>
+    <li><b>30 days' notice before any price</b><span>Nothing is charged unless you choose to continue.</span></li>
+    <li><b>No per-customer fees</b><span>A flat price per café, however many regulars you win.</span></li>
+    <li><b>Leave any time</b><span>Download your card list and close your café from the dashboard.</span></li>
+  </ul>
 </section>
 
 <section>
@@ -104,13 +122,16 @@
       <a href="privacy.html">Read the privacy page</a>.</p></details>
   <details><summary>What do I need at the café?</summary>
     <p>Any phone with a camera for stamping, and a printer for the poster.</p></details>
+  <details><summary>What will it cost after the pilot?</summary>
+    <p>A flat monthly price per café, with no fees per customer. We'll tell you at least 30 days before it starts, and nothing is charged unless you choose to continue.
+      <a href="terms.html">Read the terms</a>.</p></details>
   <details><summary>Can someone stamp their own card?</summary>
     <p>No. Stamping needs the private staff link on your shop phone, and a card can only get one stamp a minute.</p></details>
 </section>
 
 <footer>
   <span>© Comeagain</span>
-  <span><a href="help.html">Help</a> · <a href="privacy.html">Privacy</a> · <a href="https://github.com/vishweshhampali/ULI">Open source</a></span>
+  <span><a href="help.html">Help</a> · <a href="#pricing">Pricing</a> · <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="https://github.com/vishweshhampali/ULI">Open source</a></span>
 </footer>
 
 <script type="module">
