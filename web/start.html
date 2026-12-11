@@ -8,7 +8,7 @@
 <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <style>
-  #staffQr svg, .qrbox svg { width: 70%; max-width: 15rem; height: auto; display: block; margin: .5rem auto; }
+  .qrbox svg { width: 70%; max-width: 15rem; height: auto; display: block; margin: .5rem auto; }
   .mini { padding-left: 1.2rem; } .mini li { margin: .3rem 0; }
   .danger { margin-top: 2.5rem; border-color: #f3c4c2; }
   .danger h2 { color: var(--bad); }
@@ -43,10 +43,10 @@
 
 <!-- ============ set-up wizard ============ -->
 <section id="setup" class="hidden">
-  <ol class="steps steps-wrap"><li></li><li></li><li></li><li></li><li></li></ol>
+  <ol class="steps steps-wrap"><li></li><li></li><li></li><li></li></ol>
 
   <div id="step1" class="hidden">
-    <p class="step-label">Step 1 of 5</p>
+    <p class="step-label">Step 1 of 4</p>
     <h1>Your café</h1>
     <div class="basics"></div>
     <button id="toStep2" type="button">Next: your card</button>
@@ -54,7 +54,7 @@
   </div>
 
   <div id="step2" class="hidden">
-    <p class="step-label">Step 2 of 5</p>
+    <p class="step-label">Step 2 of 4</p>
     <h1>Your card</h1>
     <div class="look"></div>
     <p class="hint">How it looks in your customers' Google Wallet:</p>
@@ -64,37 +64,30 @@
   </div>
 
   <div id="step3" class="hidden">
-    <p class="step-label">Step 3 of 5</p>
-    <h1>Set up the shop phone</h1>
-    <div class="staffSlot"></div>
-    <button id="toStep4" type="button">Done: the shop phone is set up</button>
-    <button id="skipStaff" type="button" class="secondary">Skip for now</button>
-  </div>
-
-  <div id="step4" class="hidden">
-    <p class="step-label">Step 4 of 5</p>
+    <p class="step-label">Step 3 of 4</p>
     <h1>Try it yourself</h1>
     <p>See what your customers see. Scan this with <strong>your own</strong> phone's camera and add the card to Google Wallet.</p>
     <div id="tryQr" class="qrbox"></div>
     <a id="tryLink" target="_blank"><button type="button" class="secondary">Or open it on this phone</button></a>
     <ol class="mini">
       <li>Add the card to your Google Wallet.</li>
-      <li>On the shop phone, scan the card and tap <strong>Confirm stamp</strong>.</li>
+      <li>Tap <strong>Stamp a card</strong> below, scan your card and tap <strong>Confirm stamp</strong>.</li>
       <li>Watch the stamp appear on your card within a few seconds.</li>
     </ol>
+    <a id="tryStamp" target="_blank"><button type="button" class="secondary">Stamp a card</button></a>
     <details class="onephone"><summary>Only one phone?</summary>
       <ol class="mini">
         <li>Tap <strong>Or open it on this phone</strong> and add the card to Google Wallet.</li>
         <li>Open the card in Google Wallet and note the 8-character code under the QR code.</li>
-        <li>Open the staff page (your shop phone link), type the code under <strong>Or type the code under the QR</strong>, and tap <strong>Confirm stamp</strong>.</li>
+        <li>Tap <strong>Stamp a card</strong>, type the code under <strong>Or type the code under the QR</strong>, and tap <strong>Confirm stamp</strong>.</li>
       </ol>
     </details>
     <p class="hint">Your test card counts as one customer. You can remove it later under Customers. Short on time? Skip this and try it later.</p>
-    <button id="toStep5" type="button">Next: counter poster</button>
+    <button id="toStep4" type="button">Next: counter poster</button>
   </div>
 
-  <div id="step5" class="hidden">
-    <p class="step-label">Step 5 of 5</p>
+  <div id="step4" class="hidden">
+    <p class="step-label">Step 4 of 4</p>
     <h1>Put up the counter poster</h1>
     <p>Customers scan this poster with their phone camera to get your card. Print it and put it by the till.</p>
     <a id="posterLink" target="_blank"><button type="button">Open the poster (print or PDF)</button></a>
@@ -109,10 +102,11 @@
   <select id="cafePick" class="hidden" aria-label="Café"></select>
   <h1 id="dashName"></h1>
   <a id="stampLink"><button type="button" class="big">Stamp a card</button></a>
+  <p class="hint">At the till: open this site on the till phone, sign in with this Google account and tap <strong>Stamp a card</strong>.
+    It stays signed in while it's used. Anyone using that phone can also open this dashboard.</p>
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
     <button role="tab" data-tab="design">Design</button>
-    <button role="tab" data-tab="staff">Staff</button>
     <button role="tab" data-tab="poster">Poster</button>
     <button role="tab" data-tab="customers">Customers</button>
   </nav>
@@ -131,6 +125,11 @@
     </div>
     <div class="dashPreview"></div>
     <button id="addCafe" type="button" class="secondary">Add another café</button>
+    <div class="panel">
+      <h2>Lost a phone?</h2>
+      <p class="hint">Signs this account out on every phone and computer, this one too. Then sign in again on the phones you still use.</p>
+      <button id="signoutAll" type="button" class="secondary">Sign out everywhere</button>
+    </div>
   </div>
 
   <div data-panel="design" class="hidden">
@@ -152,13 +151,6 @@
         <button type="submit" class="secondary">Close café and delete its data</button>
       </form>
     </div>
-  </div>
-
-  <div data-panel="staff" class="hidden">
-    <p>The shop phone stamps cards with a private staff link. Open it once on each phone that stamps.</p>
-    <p class="hint">Lost a phone, or someone left? Make a new link: the old one stops working on every phone.</p>
-    <button id="newLink" type="button" class="secondary">Make a new staff link</button>
-    <div class="staffSlot"></div>
   </div>
 
   <div data-panel="poster" class="hidden">
@@ -215,18 +207,6 @@
   </div>
 </template>
 
-<template id="staffTpl">
-  <div class="panel">
-    <h2>Staff link for <span class="sName"></span></h2>
-    <p><strong>Shown only once.</strong> Scan this QR code with the shop phone's camera. That phone can then stamp cards.
-      Don't share it anywhere else.</p>
-    <div id="staffQr"></div>
-    <p class="hint">Using this phone as the shop phone? Open the link here instead.</p>
-    <a id="openStaff" target="_blank"><button type="button">This is the shop phone: open it here</button></a>
-    <div id="staffLink" class="linkbox"></div>
-    <button id="copyStaff" class="secondary" type="button">Copy link</button>
-  </div>
-</template>
 
 <script type="module">
 import { call } from './api.js';
@@ -415,31 +395,10 @@ function bindSaving(root, draft) {
 const markDone = (cafeId, what) => localStorage.setItem(`setup:${what}:${cafeId}`, '1');
 const isDone = (cafeId, what) => localStorage.getItem(`setup:${what}:${cafeId}`) === '1';
 
-// ---------- staff link (shown once) ----------
-function showStaff(slot, cafe, token) {
-  slot.innerHTML = '';
-  slot.append($('staffTpl').content.cloneNode(true));
-  const link = `${here}stamp.html#c=${encodeURIComponent(cafe.id)}&k=${token}`;
-  slot.querySelector('.sName').textContent = cafe.name;
-  $('staffLink').textContent = link;
-  $('openStaff').href = link;
-  $('openStaff').addEventListener('click', () => markDone(cafe.id, 'staff'));
-  const qr = qrcode(0, 'M');
-  qr.addData(link);
-  qr.make();
-  $('staffQr').innerHTML = qr.createSvgTag({ cellSize: 6, margin: 3, scalable: true });
-  $('copyStaff').addEventListener('click', async () => {
-    const btn = $('copyStaff');
-    try { await navigator.clipboard.writeText(link); btn.textContent = 'Copied ✓'; } catch { btn.textContent = 'Copy failed: select the link and copy it'; }
-    btn.classList.add('done');
-    setTimeout(() => { btn.textContent = 'Copy link'; btn.classList.remove('done'); }, 2500);
-  });
-}
-
 // ---------- set-up wizard ----------
 let draft, created;
 function step(n) {
-  for (let i = 1; i <= 5; i++) $(`step${i}`).classList.toggle('hidden', i !== n);
+  for (let i = 1; i <= 4; i++) $(`step${i}`).classList.toggle('hidden', i !== n);
   document.querySelectorAll('#setup .steps li').forEach((li, i) => li.classList.toggle('on', i < n));
   clearMsg();
   window.scrollTo(0, 0);
@@ -470,25 +429,20 @@ $('create').addEventListener('click', async (e) => {
   e.target.textContent = 'Create my stamp card';
   if (!res.ok) { if (res.error !== 'signin') say(ERRORS[res.error] || 'Something went wrong.'); return; }
   created = res.cafe;
-  showStaff($('step3').querySelector('.staffSlot'), res.cafe, res.staffToken);
   const id = encodeURIComponent(res.cafe.id);
   $('posterLink').href = `${here}counter.html?c=${id}`;
   for (const a of ['posterLink', 'cardsLink']) $(a).onclick = () => markDone(res.cafe.id, 'poster');
   $('cardsLink').href = `${here}counter.html?c=${id}&layout=cards`;
   const join = `${here}join.html?c=${id}`;
   $('tryLink').href = join;
+  $('tryStamp').href = `${here}stamp.html?cafe=${id}`;
   const q = qrcode(0, 'M');
   q.addData(join);
   q.make();
   $('tryQr').innerHTML = q.createSvgTag({ cellSize: 6, margin: 3, scalable: true });
   step(3);
 });
-const leaveStaffStep = () => { $('step3').querySelector('.staffSlot').innerHTML = ''; step(4); };
-$('toStep4').addEventListener('click', () => { markDone(created.id, 'staff'); leaveStaffStep(); });
-$('skipStaff').addEventListener('click', () => {
-  if (confirm('The staff link is shown only once. You can make a new one any time under Staff in your dashboard. Skip for now?')) leaveStaffStep();
-});
-$('toStep5').addEventListener('click', () => step(5));
+$('toStep4').addEventListener('click', () => step(4));
 $('finish').addEventListener('click', () => load(created?.id));
 
 // ---------- dashboard ----------
@@ -541,10 +495,9 @@ function renderChecklist() {
   const id = current.id;
   const items = [
     { done: true, title: 'Card created' },
-    { done: t.stamps > 0 || isDone(id, 'staff'), title: 'Shop phone set up', hint: 'Open the staff link on the phone at the till.', go: 'staff', label: 'Set up' },
     { done: t.customers > 0 || isDone(id, 'poster'), title: 'Poster printed', hint: 'Put it by the till so customers can scan it.', go: 'poster', label: 'Print' },
     { done: t.customers > 0, title: 'First customer joined', hint: 'Scan your poster with your own phone to try it.' },
-    { done: t.stamps > 0, title: 'First stamp given', hint: "Scan the customer's card with the shop phone." },
+    { done: t.stamps > 0, title: 'First stamp given', hint: 'Tap Stamp a card and scan a customer\'s card.' },
   ];
   const box = $('checklist');
   box.classList.toggle('hidden', items.every((i) => i.done));
@@ -584,7 +537,6 @@ function showCafe(id) {
   $('closeName').value = '';
   $('joinLink').textContent = `${here}join.html?c=${encodeURIComponent(current.id)}`;
   $('stampLink').href = `${here}stamp.html?cafe=${encodeURIComponent(current.id)}`;
-  document.querySelector('[data-panel=staff] .staffSlot').innerHTML = '';
   ['tCustomers', 'tCollecting', 'tStamps', 'tRewards', 'tSaved'].forEach((k) => { $(k).textContent = '–'; });
   tab('overview');
   loadCards();
@@ -629,15 +581,6 @@ $('closeForm').addEventListener('submit', async (e) => {
   current = null;
   await load();
   say('The café is closed and its data is deleted.', true);
-});
-
-$('newLink').addEventListener('click', async (e) => {
-  if (!confirm(`Make a new staff link for ${current.name}? The old link stops working on every phone.`)) return;
-  e.target.disabled = true;
-  const res = await api({ action: 'newstafflink', cafe: current.id });
-  e.target.disabled = false;
-  if (res.ok) showStaff(document.querySelector('[data-panel=staff] .staffSlot'), res.cafe, res.staffToken);
-  else if (res.error !== 'signin') say(ERRORS[res.error] || 'Something went wrong.');
 });
 
 $('download').addEventListener('click', () => {
@@ -697,6 +640,12 @@ async function load(selectId) {
   showView('dash');
   showCafe(selectId || current?.id);
 }
+
+$('signoutAll').addEventListener('click', async () => {
+  if (!confirm('Sign out on every phone and computer, including this one?')) return;
+  const res = await api({ action: 'logoutall' });
+  if (res.ok) { showSignIn(); say('Signed out everywhere. Sign in again on the phones you still use.', true); }
+});
 
 $('signout').addEventListener('click', async (e) => {
   e.preventDefault();

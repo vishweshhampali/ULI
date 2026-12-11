@@ -35,9 +35,11 @@ function setup() {
   const call = (body) => handleRequest(body, deps);
   const tick = (ms) => { clock.t += ms; };
 
+  // Stamping uses the owner's sign-in (one login for everything), so each signed-up café comes with a session.
   const signup = async (name = 'Corner Café', target = 3, email = OWNER) => {
     const r = await call({ action: 'signup', idToken: idToken(email), nonce: NONCE, name, target });
-    return { ...r, staff: (card, req, stamps) => call({ action: 'stamp', cafe: r.cafe.id, token: r.staffToken, card, req, stamps }) };
+    const { session } = await call({ action: 'login', idToken: idToken(email), nonce: NONCE });
+    return { ...r, session, staff: (card, req, stamps) => call({ action: 'stamp', cafe: r.cafe?.id, session, card, req, stamps }) };
   };
   const join = async (cafeId) => {
     const r = await call({ action: 'join', cafe: cafeId });
@@ -72,15 +74,14 @@ describe('café sign-up and management', () => {
     expect(await s.call({ action: 'signup', idToken: idToken(OWNER), nonce: 'other', name: 'X Cafe' })).toEqual({ ok: false, error: 'signin' });
   });
 
-  it('creates a café with a staff token that works, and sets up its pass class', async () => {
+  it('creates a café the owner can stamp for, and sets up its pass class (no staff link)', async () => {
     const r = await s.signup('Corner Café', 3);
     expect(r.ok).toBe(true);
     expect(r.cafe).toEqual({ id: expect.any(String), name: 'Corner Café', target: 3, reward: 'A free treat', color: '#5b3a29', logoUrl: null, saveMax: 3, saveDays: 30 });
     expect(r.cafe.id).toMatch(/^corner-cafe-[0-9a-z]{5}$/);
-    expect(r.staffToken).toMatch(/^[0-9A-Z]{32}$/);
+    expect(r).not.toHaveProperty('staffToken');
     const [row] = rows(s, 'SELECT * FROM cafes');
     expect(row.owner_email).toBe(OWNER);
-    expect(row.secret_hash).not.toContain(r.staffToken);
     expect(s.wallet.calls[0][0]).toBe('setupCafe');
     const { cardId } = await s.join(r.cafe.id);
     expect(await r.staff(cardId)).toMatchObject({ ok: true, card: { count: 1, target: 3 } });
@@ -115,13 +116,11 @@ describe('café sign-up and management', () => {
     expect(s.wallet.calls.at(-1)[0]).toBe('setupCafe');
   });
 
-  it('a new staff link stops the old one', async () => {
+  it('staff links are gone: no action makes one, and a secret is not accepted for stamping', async () => {
     const r = await s.signup();
     const { cardId } = await s.join(r.cafe.id);
-    const n = await s.call({ action: 'newstafflink', idToken: idToken(OWNER), nonce: NONCE, cafe: r.cafe.id });
-    expect(n.staffToken).not.toBe(r.staffToken);
-    expect(await r.staff(cardId)).toEqual({ ok: false, error: 'unauthorised' });
-    expect(await s.call({ action: 'stamp', cafe: r.cafe.id, token: n.staffToken, card: cardId })).toMatchObject({ ok: true });
+    expect(await s.call({ action: 'newstafflink', idToken: idToken(OWNER), nonce: NONCE, cafe: r.cafe.id })).toEqual({ ok: false, error: 'unknown_action' });
+    expect(await s.call({ action: 'stamp', cafe: r.cafe.id, token: 'ANYTHING', card: cardId })).toEqual({ ok: false, error: 'unauthorised' });
   });
 });
 
@@ -155,6 +154,26 @@ describe('stay signed in (owner sessions)', () => {
     // A Google ID token alone is not accepted for stamping: only the session or the staff link.
     expect(await s.call({ action: 'redeem', cafe: cafe.cafe.id, idToken: idToken(OWNER), nonce: NONCE, card: cardId })).toEqual({ ok: false, error: 'unauthorised' });
     expect(await asOwner('redeem', mine.session)).toMatchObject({ ok: true, card: { count: 0 } });
+  });
+
+  it('a session in use renews itself; an unused one still ends after 30 days', async () => {
+    const DAY = 24 * 3600 * 1000;
+    const a = await login();
+    for (let i = 0; i < 4; i++) { // 80 days of regular use
+      s.tick(20 * DAY);
+      expect((await s.call({ action: 'mycafes', session: a.session })).ok).toBe(true);
+    }
+    s.tick(31 * DAY);
+    expect(await s.call({ action: 'mycafes', session: a.session })).toEqual({ ok: false, error: 'signin' });
+  });
+
+  it('sign out everywhere ends every session of the account, and only that account', async () => {
+    const phone = await login(), laptop = await login();
+    const theirs = await s.call({ action: 'login', idToken: idToken(OTHER), nonce: NONCE });
+    expect(await s.call({ action: 'logoutall', session: phone.session })).toEqual({ ok: true, ended: 2 });
+    expect((await s.call({ action: 'mycafes', session: laptop.session })).error).toBe('signin');
+    expect((await s.call({ action: 'mycafes', session: theirs.session })).ok).toBe(true);
+    expect(await s.call({ action: 'logoutall', session: phone.session })).toEqual({ ok: false, error: 'signin' });
   });
 
   it('a bad Google token gets no session', async () => {
@@ -252,7 +271,8 @@ describe('café branding', () => {
   it('stamps send the branded café to the pass', async () => {
     const r = await signupWith({ reward: 'Free coffee', color: '#112233' });
     const { cardId } = await s.join(r.cafe.id);
-    await s.call({ action: 'stamp', cafe: r.cafe.id, token: r.staffToken, card: cardId });
+    const { session } = await s.call({ action: 'login', idToken: idToken(OWNER), nonce: NONCE });
+    await s.call({ action: 'stamp', cafe: r.cafe.id, session, card: cardId });
     const [, , cafeArg] = s.wallet.calls.at(-1);
     expect(cafeArg).toMatchObject({ reward: 'Free coffee', color: '#112233' });
   });
@@ -299,7 +319,7 @@ describe('join', () => {
 describe('saved rewards', () => {
   const DAY = 24 * 3600 * 1000;
   let s, cafe, cardId;
-  const act = (action, card, extra = {}) => s.call({ action, cafe: cafe.cafe.id, token: cafe.staffToken, card, ...extra });
+  const act = (action, card, extra = {}) => s.call({ action, cafe: cafe.cafe.id, session: cafe.session, card, ...extra });
   const savedRows = () => rows(s, 'SELECT used_at, expires_at FROM saved_rewards');
   // Fills the current card of the pass that `cardId` started; returns that card's ID.
   const fill = async (id) => {
@@ -321,7 +341,7 @@ describe('saved rewards', () => {
   it('cards info: count and saved rewards, nothing changed', async () => {
     expect(await act('cardinfo', cardId)).toEqual({ ok: true, card: { shortCode: formatShortCode(cardId), count: 0, target: 3, full: false },
       reward: 'A free treat', saved: [], canSave: true, saveDays: 30 });
-    expect(await s.call({ action: 'cardinfo', cafe: cafe.cafe.id, token: 'wrong', card: cardId })).toEqual({ ok: false, error: 'unauthorised' });
+    expect(await s.call({ action: 'cardinfo', cafe: cafe.cafe.id, session: 'WRONG' + 'A'.repeat(43), card: cardId })).toEqual({ ok: false, error: 'unauthorised' });
   });
 
   it('save a full card for later: new card starts, pass shows it, then use it', async () => {
@@ -450,7 +470,7 @@ describe('stamp', () => {
     const other = await s.signup('Other Cafe', 3, OTHER);
     expect(await other.staff(cardId)).toEqual({ ok: false, error: 'wrong_cafe' });
     expect(await other.staff(formatShortCode(cardId))).toEqual({ ok: false, error: 'not_found' });
-    expect(await s.call({ action: 'stamp', cafe: cafe.cafe.id, token: 'nope', card: cardId })).toEqual({ ok: false, error: 'unauthorised' });
+    expect(await s.call({ action: 'stamp', cafe: cafe.cafe.id, session: 'nope', card: cardId })).toEqual({ ok: false, error: 'unauthorised' });
     expect(await cafe.staff('hello!')).toEqual({ ok: false, error: 'bad_code' });
   });
 
@@ -520,7 +540,7 @@ describe('safe retries', () => {
 describe('redeem', () => {
   let s, cafe, cardId;
   const fill = async () => { for (let i = 0; i < 3; i++) { await cafe.staff(cardId); s.tick(61_000); } };
-  const redeem = (req) => s.call({ action: 'redeem', cafe: cafe.cafe.id, token: cafe.staffToken, card: cardId, req });
+  const redeem = (req) => s.call({ action: 'redeem', cafe: cafe.cafe.id, session: cafe.session, card: cardId, req });
   beforeEach(async () => { s = setup(); cafe = await s.signup('Corner Cafe', 3); cardId = (await s.join(cafe.cafe.id)).cardId; });
 
   it('refuses a card that is not full', async () => {
@@ -556,7 +576,7 @@ describe('café owner: cards, download data, removal, alerts', () => {
     const a = (await s.join(cafe.cafe.id)).cardId;
     const b = (await s.join(cafe.cafe.id)).cardId;
     await cafe.staff(a); s.tick(61_000); await cafe.staff(a); s.tick(61_000);
-    await s.call({ action: 'redeem', cafe: cafe.cafe.id, token: cafe.staffToken, card: a });
+    await s.call({ action: 'redeem', cafe: cafe.cafe.id, session: cafe.session, card: a });
     await cafe.staff(b);
     const r = await owner({ action: 'cafecards', cafe: cafe.cafe.id });
     expect(r.summary).toEqual({ customers: 2, collecting: 2, stamps: 3, rewards: 1, saved: 0 });
@@ -579,7 +599,7 @@ describe('café owner: cards, download data, removal, alerts', () => {
     const keep = (await s.join(cafe.cafe.id)).cardId;
     const gone = (await s.join(cafe.cafe.id)).cardId;
     for (let i = 0; i < 2; i++) { await cafe.staff(gone); s.tick(61_000); }
-    const fresh = await s.call({ action: 'redeem', cafe: cafe.cafe.id, token: cafe.staffToken, card: gone });
+    const fresh = await s.call({ action: 'redeem', cafe: cafe.cafe.id, session: cafe.session, card: gone });
     expect(await owner({ action: 'removecard', cafe: cafe.cafe.id, code: fresh.card.shortCode.toLowerCase() })).toEqual({ ok: true, removed: 2 });
     expect(rows(s, 'SELECT card_id FROM cards')).toEqual([{ card_id: keep }]);
     expect(await owner({ action: 'removecard', cafe: cafe.cafe.id, code: fresh.card.shortCode })).toEqual({ ok: false, error: 'not_found' });
@@ -620,15 +640,14 @@ describe('HTTP and internal endpoints', () => {
     expect((await s.http('/internal/cafes', { headers: auth })).status).toBe(404);
   });
 
-  it('imports cafés and cards from the old Sheet once, keeping staff links and passes', async () => {
+  it('imports cafés and cards from the old Sheet once, keeping passes', async () => {
     const secretHash = crypto.createHash('sha256').update('OLDSECRET').digest('hex');
     const card = { cardId: base32Encode([...crypto.randomBytes(16)]), cafeId: 'friend-cafe', passId: 'PASS1', count: 4, redeemed: false, lastStampAt: 1 };
     const body = JSON.stringify({ cafes: [{ id: 'friend-cafe', name: 'Friend', target: 9, secretHash, createdAt: 1 }], cards: [card] });
     const a = await (await s.http('/internal/import', { method: 'POST', headers: auth, body })).json();
     const b = await (await s.http('/internal/import', { method: 'POST', headers: auth, body })).json();
     expect([a.added, b.added]).toEqual([2, 0]);
-    s.tick(61_000);
-    expect(await s.call({ action: 'stamp', cafe: 'friend-cafe', token: 'OLDSECRET', card: card.cardId })).toMatchObject({ ok: true, card: { count: 5 } });
+    expect(rows(s, "SELECT count FROM cards WHERE cafe_id = 'friend-cafe'")).toEqual([{ count: 4 }]);
   });
 });
 

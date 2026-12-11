@@ -238,3 +238,10 @@ Cloudflare Workers + D1 for the live backend.
 - Staff flow: after a scan the stamp page calls `cardinfo` (count, saved rewards, canSave). If an order has more items than space and saving is allowed, staff choose "Free item now" or "Save the reward" (`stamp` with `reward: 'save'`: every item stamped, extra carried). A card filled exactly offers "Give reward now" / "Save for later" (`savereward`). `usereward` gives the saved reward that runs out first.
 - The pass shows "Saved rewards: N", the reward and the date the first one runs out (silent update). Dashboard total "rewards saved"; spreadsheet shows Yes / Saved / Saved, expired.
 - Pass front: the second line shows "Saved reward(s)" with the reward and the date the first runs out (e.g. "Free coffee, until 10 Jan") whenever the pass holds one; "Reward ready!" still wins when the card is full. The class details add the café's saving rule ("You can save a reward for later: it lasts 30 days, and you can keep up to 3."), refreshed when the owner saves Design.
+
+## One login: staff links removed (2026-12-11)
+- The owner decided one login is enough: no staff links and no staff accounts. Stamping (stamp, redeem, cardinfo, savereward, usereward) needs the owner's session for a café they own; `token` is no longer accepted and `newstafflink` is gone. `secret_hash` is still filled at sign-up (the column is NOT NULL) but never handed out.
+- Set-up is 4 steps (the shop-phone step is gone; "Try it yourself" has a Stamp a card button). The dashboard has no Staff tab.
+- To make one login practical at the till, a session renews itself (at most once a day) while used: 30 days from last use. "Sign out everywhere" (`logoutall`) ends every session of the account, for a lost phone.
+- Trade-off accepted: anyone using a signed-in till phone can also open the dashboard. Help and terms say so.
+- stamp.html: uses `?cafe=` or the last café stamped on this phone; with several cafés and none chosen it offers a choice. Old staff links are wiped and explained.

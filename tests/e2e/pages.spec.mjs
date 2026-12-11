@@ -26,24 +26,41 @@ async function mockApi(page, reply, info = () => ({ ok: false, error: 'unknown_a
 }
 
 const INFO = { ok: true, cafe: { id: 'cafe-a', name: 'Bean Bar', target: 8, reward: 'Free coffee', color: '#1e6b52', logoUrl: null } };
+// The stamp page works with the café owner's sign-in (no staff links).
+async function openStamp(page, session = 'S') {
+  await page.addInitScript((s) => localStorage.setItem('comeagainSession', s), session);
+  await page.goto('/stamp.html?cafe=cafe-a');
+}
 const card = (count, target = 9) => ({ shortCode: SHORT, count, target, full: count >= target });
 
 test.describe('stamp page', () => {
-  test('asks for set-up when the phone has no staff link', async ({ page }) => {
-    await page.goto('/stamp.html');
-    await expect(page.getByText("This phone isn't set up")).toBeVisible();
+  test('not signed in on this phone: asks to sign in', async ({ page }) => {
+    await page.goto('/stamp.html?cafe=cafe-a');
+    await expect(page.getByText("sign in with the café's Google account first")).toBeVisible();
+    await expect(page.locator('#signinGo')).toHaveAttribute('href', 'start.html');
   });
 
-  test('saves the staff secret from the fragment and removes it from the address bar', async ({ page }) => {
+  test('an old staff link is wiped and explained', async ({ page }) => {
+    await page.addInitScript(() => { if (!sessionStorage.getItem('x')) { sessionStorage.setItem('x', '1'); localStorage.setItem('staff', '{"cafe":"cafe-a","token":"T"}'); } });
     await page.goto('/stamp.html#c=cafe-a&k=SECRET123');
     await expect(page).toHaveURL(/\/stamp\.html$/);
-    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('staff')));
-    expect(saved).toEqual({ cafe: 'cafe-a', token: 'SECRET123' });
+    await expect(page.getByText('Staff links are no longer used')).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('staff'))).toBeNull();
+  });
+
+  test('signed in with several cafés and no café chosen: pick one', async ({ page }) => {
+    await mockApi(page, () => ({ ok: true, email: 'o@x', cafes: [{ id: 'cafe-a', name: 'Bean Bar' }, { id: 'cafe-b', name: 'Leaf' }] }));
+    await page.addInitScript(() => localStorage.setItem('comeagainSession', 'S'));
+    await page.goto('/stamp.html');
+    await expect(page.getByText('Which café are you stamping for?')).toBeVisible();
+    await page.getByRole('button', { name: 'Leaf' }).click();
+    await expect(page).toHaveURL(/stamp\.html\?cafe=cafe-b$/);
+    await expect(page.getByPlaceholder('ABCD-EFGH')).toBeVisible();
   });
 
   test('typed code: confirm, stamp, next customer', async ({ page }) => {
     const requests = await mockApi(page, () => ({ ok: true, walletSynced: true, card: card(4) }));
-    await page.goto('/stamp.html#c=cafe-a&k=SECRET123');
+    await openStamp(page);
     // No camera in the test browser: the page must say so and still work.
     await expect(page.getByText('Camera unavailable')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Switch camera' })).toBeHidden();
@@ -57,7 +74,7 @@ test.describe('stamp page', () => {
     await expect(page.locator('#resultMsg')).toHaveText('Stamped.');
     await expect(page.locator('#resultCount')).toHaveText('4/9');
     expect(requests).toHaveLength(1);
-    expect(requests[0]).toMatchObject({ action: 'stamp', cafe: 'cafe-a', token: 'SECRET123', card: '7k3q-w9xb' });
+    expect(requests[0]).toMatchObject({ action: 'stamp', cafe: 'cafe-a', session: 'S', card: '7k3q-w9xb' });
     expect(requests[0].req).toMatch(/^[0-9a-f]{32}$/);
     await expect(page.getByRole('button', { name: 'Give reward and reset card' })).toBeHidden();
 
@@ -67,7 +84,7 @@ test.describe('stamp page', () => {
 
   test('several items: + picks the number of stamps, sent in one request', async ({ page }) => {
     const requests = await mockApi(page, (b) => ({ ok: true, added: b.stamps, card: card(2 + b.stamps) }));
-    await page.goto('/stamp.html#c=cafe-a&k=S');
+    await openStamp(page);
     await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
     await page.getByRole('button', { name: 'Use code' }).click();
     await expect(page.getByRole('button', { name: 'One stamp less' })).toBeDisabled();
@@ -90,7 +107,7 @@ test.describe('stamp page', () => {
     await page.addInitScript(() => localStorage.setItem('comeagainSession', 'SESSION'));
     const requests = await mockApi(page, () => ({ ok: true, card: card(1) }));
     await page.goto('/stamp.html?cafe=cafe-a');
-    await expect(page.getByRole('link', { name: 'Back to dashboard' })).toHaveAttribute('href', 'start.html');
+    await expect(page.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', 'start.html');
     await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
     await page.getByRole('button', { name: 'Use code' }).click();
     await page.getByRole('button', { name: 'Confirm stamp' }).click();
@@ -99,14 +116,9 @@ test.describe('stamp page', () => {
     expect(requests[0]).not.toHaveProperty('token');
   });
 
-  test('owner link without a sign-in on this phone asks for set-up', async ({ page }) => {
-    await page.goto('/stamp.html?cafe=cafe-a');
-    await expect(page.getByText("This phone isn't set up")).toBeVisible();
-  });
-
   test('one tap sends one stamp, even if tapped twice', async ({ page }) => {
     const requests = await mockApi(page, () => ({ ok: true, card: card(1) }));
-    await page.goto('/stamp.html#c=cafe-a&k=S');
+    await openStamp(page);
     await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
     await page.getByRole('button', { name: 'Use code' }).click();
     const btn = page.getByRole('button', { name: 'Confirm stamp' });
@@ -119,7 +131,7 @@ test.describe('stamp page', () => {
     const requests = await mockApi(page, (b) => (b.action === 'stamp'
       ? { ok: true, added: 1, reward: 'Free coffee', card: card(9) }
       : { ok: true, card: { shortCode: 'ZZZZ-0000', count: 0, target: 9, full: false } }));
-    await page.goto('/stamp.html#c=cafe-a&k=S');
+    await openStamp(page);
     await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
     await page.getByRole('button', { name: 'Use code' }).click();
     await page.getByRole('button', { name: 'Confirm stamp' }).click();
@@ -140,7 +152,7 @@ test.describe('stamp page', () => {
   test('more items than space: the pop-up says one item is free and how many stamps moved to the new card', async ({ page }) => {
     await mockApi(page, () => ({ ok: true, added: 1, rewardGiven: true, reward: 'Free coffee', carried: 2,
       card: { shortCode: 'NEWC-0001', count: 2, target: 9, full: false } }));
-    await page.goto('/stamp.html#c=cafe-a&k=S');
+    await openStamp(page);
     await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
     await page.getByRole('button', { name: 'Use code' }).click();
     for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'One stamp more' }).click();
@@ -163,7 +175,7 @@ test.describe('stamp page', () => {
     const expires = Date.UTC(2027, 0, 10, 12);
     const requests = await mockApi(page, () => ({ ok: true, rewardUsed: true, reward: 'Free coffee', saved: [], canSave: true, card: card(4) }),
       info(4, [expires]));
-    await page.goto('/stamp.html#c=cafe-a&k=S');
+    await openStamp(page);
     await scan(page);
     await expect(page.locator('#cardState')).toHaveText('Now 4/9');
     await expect(page.locator('#savedBox')).toContainText('1 saved reward (Free coffee). Runs out');
@@ -171,14 +183,14 @@ test.describe('stamp page', () => {
     await expect(page.locator('#rewardPop .pop-title')).toHaveText('Give the saved reward now (Free coffee)');
     await expect(page.locator('#rewardPop .pop-body')).toHaveText('No saved rewards left.');
     expect(requests).toHaveLength(1);
-    expect(requests[0]).toMatchObject({ action: 'usereward', card: CARD, token: 'S' });
+    expect(requests[0]).toMatchObject({ action: 'usereward', card: CARD, session: 'S' });
     expect(requests.lookups[0]).toMatchObject({ action: 'cardinfo', card: CARD });
   });
 
   test('order bigger than the space left: staff choose free item now or save the reward', async ({ page }) => {
     const requests = await mockApi(page, (b) => ({ ok: true, added: 1, carried: 3, rewardSaved: true, savedUntil: Date.UTC(2027, 0, 10),
       reward: 'Free coffee', saved: [Date.UTC(2027, 0, 10)], canSave: true, card: card(3) }), info(8));
-    await page.goto('/stamp.html#c=cafe-a&k=S');
+    await openStamp(page);
     await scan(page);
     await expect(page.locator('#cardState')).toHaveText('Now 8/9');
     for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'One stamp more' }).click();
@@ -195,7 +207,7 @@ test.describe('stamp page', () => {
   test('saving not allowed (off or full): no choice, the order just includes the free item', async ({ page }) => {
     const requests = await mockApi(page, () => ({ ok: true, added: 1, carried: 0, rewardGiven: true, reward: 'Free coffee', saved: [], canSave: false, card: card(0) }),
       info(8, [], false));
-    await page.goto('/stamp.html#c=cafe-a&k=S');
+    await openStamp(page);
     await scan(page);
     await expect(page.locator('#cardState')).toHaveText('Now 8/9');
     await page.getByRole('button', { name: 'One stamp more' }).click();
@@ -208,7 +220,7 @@ test.describe('stamp page', () => {
     const requests = await mockApi(page, (b) => (b.action === 'stamp'
       ? { ok: true, added: 1, reward: 'Free coffee', saved: [], canSave: true, saveDays: 30, card: card(9) }
       : { ok: true, rewardSaved: true, savedUntil: Date.UTC(2027, 0, 10), reward: 'Free coffee', saved: [1], canSave: true, card: card(0) }));
-    await page.goto('/stamp.html#c=cafe-a&k=S');
+    await openStamp(page);
     await scan(page);
     await page.getByRole('button', { name: 'Confirm stamp' }).click();
     await expect(page.locator('#rewardPop')).toContainText('or save it for later (valid 30 days)');
@@ -221,11 +233,11 @@ test.describe('stamp page', () => {
     ['wrong_cafe', 'This card belongs to a different café.'],
     ['redeemed', 'This card was already redeemed.'],
     ['too_soon', 'stamped less than a minute ago, so no stamp was added'],
-    ['unauthorised', 'This phone is not set up for this café.'],
+    ['unauthorised', 'Your sign-in has ended'],
   ]) {
     test(`shows a clear message for ${error}`, async ({ page }) => {
       await mockApi(page, () => ({ ok: false, error }));
-      await page.goto('/stamp.html#c=cafe-a&k=S');
+      await openStamp(page);
       await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
       await page.getByRole('button', { name: 'Use code' }).click();
       await page.getByRole('button', { name: 'Confirm stamp' }).click();
@@ -245,7 +257,7 @@ test.describe('stamp page', () => {
       await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
         body: JSON.stringify({ ok: true, card: card(5) }) });
     });
-    await page.goto('/stamp.html#c=cafe-a&k=S');
+    await openStamp(page);
     await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
     await page.getByRole('button', { name: 'Use code' }).click();
     await page.getByRole('button', { name: 'Confirm stamp' }).click();
@@ -264,7 +276,7 @@ test.describe('stamp page', () => {
   test('a server error is retried with the same request too', async ({ page }) => {
     let n = 0;
     const requests = await mockApi(page, () => (++n === 1 ? { ok: false, error: 'server_error' } : { ok: true, card: card(2) }));
-    await page.goto('/stamp.html#c=cafe-a&k=S');
+    await openStamp(page);
     await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
     await page.getByRole('button', { name: 'Use code' }).click();
     await page.getByRole('button', { name: 'Confirm stamp' }).click();
@@ -391,7 +403,7 @@ test.describe('café owner page', () => {
     expect(requests).toHaveLength(0);
   });
 
-  test('set-up wizard: café, card design with preview, staff QR, poster, then the dashboard', async ({ page }) => {
+  test('set-up wizard: café, card design with preview, try it, poster, then the dashboard', async ({ page }) => {
     await signedIn(page);
     let cafes = [];
     const requests = await mockApi(page, (b) => {
@@ -411,7 +423,7 @@ test.describe('café owner page', () => {
     expect(requests[1]).toEqual({ action: 'mycafes', session: 'SESSION' });
 
     // Step 1: no café yet, so the wizard opens. Missing reward is caught before sending anything.
-    await expect(page.getByText('Step 1 of 5')).toBeVisible();
+    await expect(page.getByText('Step 1 of 4')).toBeVisible();
     await page.getByRole('textbox', { name: /^Café name/ }).fill('Corner Café');
     await page.getByRole('button', { name: 'Next: your card' }).click();
     await expect(page.locator('#msg')).toContainText('describe the reward');
@@ -420,7 +432,7 @@ test.describe('café owner page', () => {
     await page.getByRole('button', { name: 'Next: your card' }).click();
 
     // Step 2: colour changes the live preview.
-    await expect(page.getByText('Step 2 of 5')).toBeVisible();
+    await expect(page.getByText('Step 2 of 4')).toBeVisible();
     await page.getByRole('button', { name: 'Colour #1d4e89' }).click();
     const preview = page.locator('#step2 .pass');
     await expect(preview).toHaveCSS('background-color', 'rgb(29, 78, 137)');
@@ -430,24 +442,9 @@ test.describe('café owner page', () => {
     await page.getByRole('button', { name: 'Create my stamp card' }).click();
     expect(requests.find((r) => r.action === 'signup')).toMatchObject({ name: 'Corner Café', reward: 'Free coffee', target: 8, color: '#1d4e89', session: 'SESSION' });
 
-    // Step 3: staff link once, as a QR code.
-    await expect(page.getByText('Step 3 of 5')).toBeVisible();
-    await expect(page.locator('#staffLink')).toHaveText('http://localhost:4173/stamp.html#c=corner-cafe-ab12c&k=TOKEN123');
-    await expect(page.locator('#staffQr svg')).toBeVisible();
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-    await page.getByRole('button', { name: 'Copy link' }).click();
-    await expect(page.getByRole('button', { name: 'Copied ✓' })).toBeVisible();
-    // One-phone set-up: the same link opens here.
-    await expect(page.locator('#openStaff')).toHaveAttribute('href', 'http://localhost:4173/stamp.html#c=corner-cafe-ab12c&k=TOKEN123');
-    // Skipping warns that the link is shown only once; cancelling stays on the step.
-    page.once('dialog', (d) => { expect(d.message()).toContain('shown only once'); d.dismiss(); });
-    await page.getByRole('button', { name: 'Skip for now' }).click();
-    await expect(page.getByText('Step 3 of 5')).toBeVisible();
-    await page.getByRole('button', { name: 'Done: the shop phone is set up' }).click();
-    await expect(page.locator('#staffLink')).toHaveCount(0); // the secret is gone from the page
-
-    // Step 4: the owner tries their own card.
-    await expect(page.getByText('Step 4 of 5')).toBeVisible();
+    // Step 3: the owner tries their own card, and can stamp it from here.
+    await expect(page.getByText('Step 3 of 4')).toBeVisible();
+    await expect(page.locator('#tryStamp')).toHaveAttribute('href', 'http://localhost:4173/stamp.html?cafe=corner-cafe-ab12c');
     await expect(page.locator('#tryQr svg')).toBeVisible();
     await expect(page.locator('#tryLink')).toHaveAttribute('href', 'http://localhost:4173/join.html?c=corner-cafe-ab12c');
     await page.getByText('Only one phone?').click();
@@ -456,24 +453,24 @@ test.describe('café owner page', () => {
     await page.getByRole('button', { name: 'Next: counter poster' }).click();
 
     // Step 5: poster or table cards, then the dashboard.
-    await expect(page.getByText('Step 5 of 5')).toBeVisible();
+    await expect(page.getByText('Step 4 of 4')).toBeVisible();
     await expect(page.locator('#posterLink')).toHaveAttribute('href', 'http://localhost:4173/counter.html?c=corner-cafe-ab12c');
     await expect(page.locator('#cardsLink')).toHaveAttribute('href', 'http://localhost:4173/counter.html?c=corner-cafe-ab12c&layout=cards');
     await page.getByRole('button', { name: 'Go to my dashboard' }).click();
     await expect(page.locator('#dashName')).toHaveText('Corner Café');
     await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
 
-    // Getting started: card and shop phone done (the owner said so), the rest still to do.
+    // Getting started: card done, the rest still to do.
     const list = page.locator('#checklist');
     await expect(list).toBeVisible();
-    await expect(list.locator('li.done')).toHaveText(['Card created', 'Shop phone set up']);
+    await expect(list.locator('li.done')).toHaveText(['Card created']);
     await expect(list).toContainText('First stamp given');
     await list.getByRole('button', { name: 'Print' }).click();
     await expect(page.getByRole('tab', { name: 'Poster' })).toHaveAttribute('aria-selected', 'true');
     const [poster] = await Promise.all([page.waitForEvent('popup'), page.locator('#dashPoster').click()]);
     await poster.close();
     await page.getByRole('tab', { name: 'Overview' }).click();
-    await expect(list.locator('li.done')).toHaveText(['Card created', 'Shop phone set up', 'Poster printed']);
+    await expect(list.locator('li.done')).toHaveText(['Card created', 'Poster printed']);
   });
 
   test('dashboard: totals, card design save, download, remove a card', async ({ page }) => {
@@ -531,8 +528,8 @@ test.describe('café owner page', () => {
     await expect(page.locator('#msg')).toHaveText('Card removed.');
     expect(requests.find((r) => r.action === 'removecard')).toMatchObject({ cafe: 'corner-cafe-ab12c', code: 'jkmn-pqrs', session: 'SESSION' });
 
-    await page.getByRole('tab', { name: 'Staff' }).click();
-    await expect(page.getByRole('button', { name: 'Make a new staff link' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Staff' })).toHaveCount(0); // no staff links any more
+    await expect(page.locator('#stampLink')).toHaveAttribute('href', /stamp\.html\?cafe=corner-cafe-ab12c$/);
 
     await page.getByRole('tab', { name: 'Poster' }).click();
     await expect(page.locator('#dashCards')).toHaveAttribute('href', /counter\.html\?c=corner-cafe-ab12c&layout=cards$/);
@@ -559,7 +556,7 @@ test.describe('café owner page', () => {
     await page.getByLabel('Type the café name to confirm').fill('corner café');
     await page.getByRole('button', { name: 'Close café and delete its data' }).click();
     await expect(page.locator('#msg')).toContainText('closed');
-    await expect(page.getByText('Step 1 of 5')).toBeVisible();
+    await expect(page.getByText('Step 1 of 4')).toBeVisible();
     expect(requests.find((r) => r.action === 'closecafe')).toMatchObject({ cafe: 'corner-cafe-ab12c', confirmName: 'corner café', session: 'SESSION' });
   });
 
@@ -594,6 +591,24 @@ test.describe('café owner page', () => {
     expect(await page.evaluate(() => localStorage.getItem('comeagainSession'))).toBeNull();
   });
 
+  test('Sign out everywhere: asks first, then ends every session and shows sign-in', async ({ page }) => {
+    await signedIn(page);
+    const cafe = { id: 'c1', name: 'Corner Café', target: 9, reward: 'Free coffee', color: '#5b3a29', logoUrl: null, saveMax: 3, saveDays: 30 };
+    const requests = await mockApi(page, (b) => ({
+      login: { ok: true, session: 'SESSION', email: 'owner@example.com' },
+      mycafes: { ok: true, email: 'owner@example.com', cafes: [cafe] },
+      cafecards: { ok: true, summary: { customers: 0, collecting: 0, stamps: 0, rewards: 0, saved: 0 }, cards: [] },
+      logoutall: { ok: true, ended: 3 },
+    })[b.action]);
+    await page.goto('/start.html#id_token=IDTOKEN&state=st');
+    page.once('dialog', (d) => d.accept());
+    await page.getByRole('button', { name: 'Sign out everywhere' }).click();
+    await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
+    await expect(page.locator('#msg')).toContainText('Signed out everywhere');
+    expect(requests.find((r) => r.action === 'logoutall')).toMatchObject({ session: 'SESSION' });
+    expect(await page.evaluate(() => localStorage.getItem('comeagainSession'))).toBeNull();
+  });
+
   test('an expired sign-in goes back to the sign-in button', async ({ page }) => {
     await signedIn(page);
     await mockApi(page, () => ({ ok: false, error: 'signin' }));
@@ -605,7 +620,7 @@ test.describe('café owner page', () => {
 test('the stamp page treats "in progress" as not confirmed and retries the same request', async ({ page }) => {
   let n = 0;
   const requests = await mockApi(page, () => (++n < 3 ? { ok: false, error: 'in_progress' } : { ok: true, card: card(3) }));
-  await page.goto('/stamp.html#c=cafe-a&k=S');
+  await openStamp(page);
   await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
   await page.getByRole('button', { name: 'Use code' }).click();
   await page.getByRole('button', { name: 'Confirm stamp' }).click();
@@ -652,6 +667,6 @@ test('table cards: four copies on one page, each with the QR code and branding',
 test('help page answers the common questions', async ({ page }) => {
   await page.goto('/help.html');
   await page.getByText('A phone was lost, or someone left').click();
-  await expect(page.getByText('The old link stops working on every phone')).toBeVisible();
+  await expect(page.getByText('Every phone and computer is signed out straight away')).toBeVisible();
   await expect(page.getByRole('link', { name: 'My dashboard' })).toHaveAttribute('href', 'start.html');
 });

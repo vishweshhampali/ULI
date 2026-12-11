@@ -11,12 +11,14 @@
 <body>
 <header class="topbar">
   <span class="wordmark"><img src="assets/mark.svg" alt="">Comeagain</span>
-  <span class="hint" id="who">Staff</span>
+  <a class="hint" href="start.html">Dashboard</a>
 </header>
 <h1 id="title">Stamp a card</h1>
 
 <section id="setup" class="hidden">
-  <div class="msg bad">This phone isn't set up. Open the staff link from the café owner once.</div>
+  <div id="setupMsg" class="msg bad">To stamp cards on this phone, sign in with the café's Google account first.</div>
+  <div id="setupLinks"></div>
+  <a id="signinGo" href="start.html"><button type="button" class="big">Sign in</button></a>
 </section>
 
 <section id="scan" class="hidden">
@@ -77,26 +79,21 @@ const $ = (id) => document.getElementById(id);
 const sections = ['setup', 'scan', 'confirm', 'result'];
 const showOnly = (id) => sections.forEach((s) => $(s).classList.toggle('hidden', s !== id));
 
-// Café ID and secret arrive once in the URL fragment (never sent to any server),
-// are kept on this phone only, and are wiped from the address bar.
-const frag = new URLSearchParams(location.hash.slice(1));
-if (frag.get('c') && frag.get('k')) {
-  localStorage.setItem('staff', JSON.stringify({ cafe: frag.get('c'), token: frag.get('k') }));
-  history.replaceState(null, '', location.pathname);
-}
-// The owner can also stamp from the dashboard (stamp.html?cafe=ID): their sign-in stands in for the staff link.
-const saved = JSON.parse(localStorage.getItem('staff') || 'null');
-const ownerCafe = new URLSearchParams(location.search).get('cafe');
-const ownerSession = localStorage.getItem('comeagainSession');
-let staff = saved;
-if (ownerCafe && !(saved && saved.cafe === ownerCafe)) staff = ownerSession ? { cafe: ownerCafe, session: ownerSession } : null;
-const auth = () => (staff.token ? { token: staff.token } : { session: staff.session });
-if (ownerCafe) $('who').innerHTML = '<a href="start.html">Back to dashboard</a>';
+// One login for everything: this phone stamps with the café owner's Google sign-in (start.html keeps it).
+// Old staff links (#c=..&k=..) are retired: wipe them and explain.
+const oldStaffLink = /[#&]k=/.test(location.hash);
+if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+localStorage.removeItem('staff');
+const session = localStorage.getItem('comeagainSession');
+const cafeParam = new URLSearchParams(location.search).get('cafe');
+// Which café: from the link (dashboard "Stamp a card"), else the one this phone stamped for last.
+const cafeId = cafeParam || localStorage.getItem('stampCafe');
+let staff = session && cafeId ? { cafe: cafeId, session } : null;
+if (staff) localStorage.setItem('stampCafe', staff.cafe);
+const auth = () => ({ session: staff.session });
 
 const ERRORS = {
-  unauthorised: staff?.session && !staff?.token
-    ? 'Your sign-in has expired. Go back to the dashboard and sign in again.'
-    : 'This phone is not set up for this café. Open the staff link again.',
+  unauthorised: 'Your sign-in has ended, or this café belongs to another account. Tap Dashboard and sign in again.',
   not_found: 'Card not found. Check the code and try again.',
   wrong_cafe: 'This card belongs to a different café.',
   redeemed: 'This card was already redeemed. Ask the customer to open their pass again: it now shows a new code.',
@@ -359,8 +356,33 @@ $('retry').addEventListener('click', async () => {
 $('cancel').addEventListener('click', startScanning);
 $('next').addEventListener('click', startScanning);
 
-if (!staff) showOnly('setup');
-else startScanning();
+// Signed in but no café chosen yet: one café goes straight to scanning; several get a choice.
+async function chooseCafe() {
+  const res = await call({ action: 'mycafes', session });
+  if (!res.ok) { showOnly('setup'); return; }
+  if (res.cafes.length === 1) { location.replace(`stamp.html?cafe=${encodeURIComponent(res.cafes[0].id)}`); return; }
+  $('setupMsg').className = 'msg';
+  $('setupMsg').textContent = res.cafes.length ? 'Which café are you stamping for?' : 'Set up your café first.';
+  for (const c of res.cafes) {
+    const a = document.createElement('a');
+    a.href = `stamp.html?cafe=${encodeURIComponent(c.id)}`;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'secondary';
+    b.textContent = c.name;
+    a.append(b);
+    $('setupLinks').append(a);
+  }
+  $('signinGo').classList.toggle('hidden', res.cafes.length > 0);
+  showOnly('setup');
+}
+
+if (oldStaffLink && !staff) {
+  $('setupMsg').textContent = 'Staff links are no longer used. Sign in with the café\'s Google account on this phone, then tap Stamp a card.';
+  showOnly('setup');
+} else if (staff) startScanning();
+else if (session) chooseCafe();
+else showOnly('setup');
 </script>
 </body>
 </html>

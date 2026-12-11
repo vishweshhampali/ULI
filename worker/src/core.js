@@ -103,13 +103,6 @@ const cardView = (card, cafe) => ({
   full: card.count >= cafe.target,
 });
 
-function safeEqual(a, b) {
-  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
 // ---------- entry point ----------
 
 export async function handleRequest(body, deps) {
@@ -126,12 +119,12 @@ export async function handleRequest(body, deps) {
     case 'signup': return signup(body, d);
     case 'mycafes': return myCafes(body, d);
     case 'updatecafe': return updateCafe(body, d);
-    case 'newstafflink': return newStaffLink(body, d);
     case 'cafecards': return cafeCards(body, d);
     case 'removecard': return removeCard(body, d);
     case 'cafeinfo': return cafeInfo(body, d);
     case 'login': return login(body, d);
     case 'logout': return logout(body, d);
+    case 'logoutall': return logoutAll(body, d);
     case 'closecafe': return closeCafe(body, d);
     default: return { ok: false, error: 'unknown_action' };
   }
@@ -181,18 +174,13 @@ async function join(body, deps) {
   return { ok: true, link };
 }
 
-// ---------- staff ----------
+// ---------- stamping (at the till) ----------
 
-/** Who may stamp: a phone with the café's staff link, or the café's owner signed in on the dashboard. */
+/** Who may stamp: the café's owner, signed in on this phone (one login for everything; no staff links). */
 async function authCafe(body, deps) {
-  if (!body.token && body.session) {
-    const r = await ownedCafe({ session: body.session, cafe: body.cafe }, deps);
-    return r.cafe || null;
-  }
-  const cafe = await deps.store.getCafe(String(body.cafe || ''));
-  const token = String(body.token || '');
-  if (!cafe || !token || !safeEqual(await deps.sha256Hex(token), cafe.secretHash)) return null;
-  return cafe;
+  if (!body.session) return null;
+  const r = await ownedCafe({ session: body.session, cafe: body.cafe }, deps);
+  return r.cafe || null;
 }
 
 async function findCard(parsed, cafe, store) {
@@ -365,7 +353,9 @@ async function owner(body, deps) {
   if (body.session) {
     const token = String(body.session);
     if (!SESSION_RE.test(token)) return null;
-    return deps.store.sessionEmail(await deps.sha256Hex(token), deps.now());
+    // A session in use renews itself, so a phone at the till that stamps every day stays signed in.
+    const now = deps.now();
+    return deps.store.sessionEmail(await deps.sha256Hex(token), now, now + SESSION_MS);
   }
   return deps.verifyIdToken(String(body.idToken || ''), String(body.nonce || ''));
 }
@@ -378,6 +368,13 @@ async function login(body, deps) {
   const now = deps.now();
   await deps.store.createSession(await deps.sha256Hex(token), email, now, now + SESSION_MS);
   return { ok: true, session: token, email };
+}
+
+/** Lost a phone? Ends every session of this account, on every phone (this one too). */
+async function logoutAll(body, deps) {
+  const email = body.session ? await owner({ session: body.session }, deps) : null;
+  if (!email) return { ok: false, error: 'signin' };
+  return { ok: true, ended: await deps.store.deleteSessionsOf(email) };
 }
 
 async function logout(body, deps) {
@@ -486,7 +483,7 @@ async function signup(body, deps) {
   }
 
   const id = `${slugify(name)}-${deps.newId().slice(0, 5).toLowerCase()}`;
-  const secret = deps.newSecret();
+  const secret = deps.newSecret(); // secret_hash is required by the table; staff links are retired, so it's never handed out
   const cafe = {
     id, name, target, secretHash: await deps.sha256Hex(secret), ownerEmail: email, createdAt: now,
     reward: brand.fields.reward ?? null, color: brand.fields.color ?? null, logoVersion: 0,
@@ -503,7 +500,7 @@ async function signup(body, deps) {
     await deps.store.deleteCafe(id);
     return { ok: false, error: 'wallet_error' };
   }
-  return { ok: true, cafe: ownerView(cafe, deps), staffToken: secret };
+  return { ok: true, cafe: ownerView(cafe, deps) };
 }
 
 async function ownedCafe(body, deps) {
@@ -588,14 +585,6 @@ async function updateCafe(body, deps) {
   // The pass design is shared by every card, so all passes show the change.
   const synced = await walletCall(deps, 'setupCafe', () => deps.wallet.setupCafe(branded(next, deps)));
   return { ok: true, cafe: ownerView(next, deps), walletSynced: synced };
-}
-
-async function newStaffLink(body, deps) {
-  const { cafe, error } = await ownedCafe(body, deps);
-  if (error) return { ok: false, error };
-  const secret = deps.newSecret();
-  await deps.store.updateCafe(cafe.id, { secretHash: await deps.sha256Hex(secret) });
-  return { ok: true, cafe: ownerView(cafe, deps), staffToken: secret };
 }
 
 /**

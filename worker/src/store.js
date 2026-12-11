@@ -153,9 +153,17 @@ export function D1Store(db) {
     // ---------- owner sessions ----------
     createSession: (hash, email, now, expiresAt) => run(
       'INSERT INTO sessions (token_hash, email, created_at, expires_at) VALUES (?, ?, ?, ?)', hash, email, now, expiresAt),
-    sessionEmail: async (hash, now) => (await one(
-      'SELECT email FROM sessions WHERE token_hash = ? AND expires_at > ?', hash, now))?.email ?? null,
+    /** The session's email, or null if unknown or expired. Pushes the expiry out to renewTo (at most once a day). */
+    sessionEmail: async (hash, now, renewTo) => {
+      const row = await one('SELECT email, expires_at FROM sessions WHERE token_hash = ? AND expires_at > ?', hash, now);
+      if (!row) return null;
+      if (renewTo && renewTo - row.expires_at > 24 * 3600 * 1000) {
+        await run('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', renewTo, hash);
+      }
+      return row.email;
+    },
     deleteSession: (hash) => run('DELETE FROM sessions WHERE token_hash = ?', hash),
+    deleteSessionsOf: async (email) => (await run('DELETE FROM sessions WHERE email = ?', email)).meta.changes,
 
     // ---------- counters and alerts ----------
     bump: async (key, expiresAt) => (await one(
