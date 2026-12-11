@@ -219,3 +219,7 @@ Cloudflare Workers + D1 for the live backend.
 - Brand red softened from #e10600 to brick red #c0392b (logo, site, default swatch). Errors use a deeper #a5281b.
 - Stamp page has a − / + stepper (1 to 10). `stamp` takes optional `stamps` (integer 1..10, else `bad_stamps`); the count is capped at the target and the answer says how many were `added`. The one-scan-a-minute guard (`too_soon`) stays, so a double scan still never adds an extra stamp.
 - iPhone works as the shop phone and for the dashboard (Safari). Only customers need Android for Google Wallet. Safari may clear the saved staff link after about 7 days without use: re-open the link or make a new one.
+
+## Poster as PDF (2026-12-11)
+- `web/poster-pdf.js` draws the poster (or 4 table cards) on an A4 canvas at 200 dpi and wraps it as a one-image PDF, all in the browser: no library, no server, nothing sent. Drawing on canvas uses the phone's fonts, so any script in a café name works. Lossless (Flate via CompressionStream), JPEG fallback for old browsers. A poster is about 100 KB.
+- Button "Download PDF" on counter.html, for cafés without a printer (send to a print shop).

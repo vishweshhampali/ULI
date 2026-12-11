@@ -61,12 +61,17 @@
 </template>
 
 <p class="no-print muted">Link: <span id="url"></span></p>
-<button class="no-print" onclick="print()">Print</button>
+<div class="toolbar no-print">
+  <button id="printBtn" type="button">Print</button>
+  <button id="pdfBtn" type="button" class="secondary">Download PDF</button>
+</div>
+<p class="no-print muted">The PDF is A4. Send it to a print shop, or keep it to print later.</p>
 
 <script type="module">
 import qrcode from './vendor/qrcode.mjs';
 import { call } from './api.js';
 import { applyTheme } from './brand.js';
+import { posterPdf } from './poster-pdf.js';
 
 const params = new URLSearchParams(location.search);
 const cafe = params.get('c') || '';
@@ -93,10 +98,34 @@ for (let i = 0; i < (cards ? 4 : 1); i++) {
   sheet.append(p);
 }
 
+document.getElementById('printBtn').addEventListener('click', () => print());
+
 // Café name, logo, colour and reward. The QR code works without them.
+let info = { id: cafe, name: '', target: 0, reward: '', color: null, logoUrl: null };
+document.getElementById('pdfBtn').addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  btn.textContent = 'Making the PDF…';
+  try {
+    const blob = await posterPdf({ cafe: info, joinUrl, cards });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${cafe || 'comeagain'}-${cards ? 'table-cards' : 'poster'}.pdf`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    btn.textContent = 'Downloaded ✓';
+  } catch {
+    btn.textContent = 'Could not make the PDF. Use Print instead.';
+  }
+  setTimeout(() => { btn.textContent = 'Download PDF'; btn.disabled = false; }, 3000);
+});
+
 call({ action: 'cafeinfo', cafe }).then((res) => {
   if (!res.ok) return;
   const c = res.cafe;
+  info = c;
   applyTheme(c.color);
   document.title = `${c.name} ${cards ? 'table cards' : 'poster'}`;
   for (const p of sheet.querySelectorAll('.poster')) {

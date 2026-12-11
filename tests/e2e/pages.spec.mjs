@@ -236,6 +236,29 @@ test('counter poster: QR code for the join link, with the café branding', async
   await expect(page.locator('#url')).toHaveText('http://localhost:4173/join.html?c=cafe-a');
 });
 
+for (const [layout, file] of [['', 'cafe-a-poster.pdf'], ['&layout=cards', 'cafe-a-table-cards.pdf']]) {
+  test(`poster: Download PDF gives a valid A4 PDF (${file})`, async ({ page }) => {
+    await mockApi(page, () => INFO);
+    await page.goto(`/counter.html?c=cafe-a${layout}`);
+    await expect(page.locator('.poster .name').first()).toHaveText('Bean Bar');
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download PDF' }).click()]);
+    expect(download.suggestedFilename()).toBe(file);
+    const pdf = await (await import('node:fs/promises')).readFile(await download.path());
+    const text = pdf.toString('latin1');
+    expect(text.startsWith('%PDF-1.4')).toBe(true);
+    expect(text.trimEnd().endsWith('%%EOF')).toBe(true);
+    expect(text).toContain('/MediaBox [0 0 595.28 841.89]');
+    expect(text).toContain('/Subtype /Image /Width 1654 /Height 2339');
+    expect(text).toContain('(Bean Bar ');
+    // The cross-reference table points at the right bytes.
+    const xref = Number(text.match(/startxref\n(\d+)/)[1]);
+    expect(text.slice(xref, xref + 4)).toBe('xref');
+    const first = Number(text.slice(xref).split('\n')[3].slice(0, 10));
+    expect(text.slice(first, first + 7)).toBe('1 0 obj');
+    await expect(page.getByRole('button', { name: 'Downloaded ✓' })).toBeVisible();
+  });
+}
+
 test.describe('café owner page', () => {
   const signedIn = async (page) => {
     await page.addInitScript(() => {
