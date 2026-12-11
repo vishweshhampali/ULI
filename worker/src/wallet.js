@@ -71,9 +71,20 @@ export function GoogleWalletProvider(config) {
   const reward = (cafe) => (cafe.reward ? { label: 'Reward', balance: { string: cafe.reward } } : undefined);
   // A full card says so on the pass itself (a silent update: no notification).
   const isFull = (card, cafe) => card.count >= cafe.target && !card.redeemed;
-  const status = (card, cafe) => (isFull(card, cafe)
-    ? [{ id: 'status', header: 'Card complete!', body: `Show this card at the counter to collect your reward${cafe.reward ? `: ${cafe.reward}` : ''}.` }]
-    : []);
+  const day = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const status = (card, cafe) => {
+    const out = [];
+    if (isFull(card, cafe)) {
+      out.push({ id: 'status', header: 'Card complete!', body: `Show this card at the counter to collect your reward${cafe.reward ? `: ${cafe.reward}` : ''}.` });
+    }
+    // Saved rewards (card.saved: soonest to expire first). The date is when the next one runs out.
+    const saved = card.saved || [];
+    if (saved.length) {
+      out.push({ id: 'saved', header: `Saved rewards: ${saved.length}`,
+        body: `${cafe.reward || 'Reward'}. Ask at the counter. Use by ${day(saved[0].expiresAt)}${saved.length > 1 ? ' (the first one)' : ''}.` });
+    }
+    return out;
+  };
   const rewardLine = (card, cafe) => (isFull(card, cafe)
     ? { label: 'Reward ready!', balance: { string: cafe.reward || 'Show at the counter' } }
     : reward(cafe));

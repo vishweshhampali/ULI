@@ -33,6 +33,11 @@
 <section id="confirm" class="hidden">
   <p class="muted">Card</p>
   <div id="confirmCode" class="code"></div>
+  <p id="cardState" class="muted hidden" style="text-align:center;margin:.2rem 0 .6rem"></p>
+  <div id="savedBox" class="panel hidden">
+    <p id="savedText" style="margin:0 0 .4rem"><strong></strong></p>
+    <button id="useSaved" type="button" class="secondary">Use a saved reward</button>
+  </div>
   <div class="stepper" role="group" aria-label="Stamps">
     <span class="muted">Stamps</span>
     <button id="less" type="button" class="secondary" aria-label="One stamp less">−</button>
@@ -40,6 +45,12 @@
     <button id="more" type="button" class="secondary" aria-label="One stamp more">+</button>
   </div>
   <button id="doStamp" class="big">Confirm stamp</button>
+  <div id="choice" class="panel hidden" role="alert">
+    <h2 style="margin:0 0 .3rem">This order completes the card</h2>
+    <p id="choiceText" style="margin:0 0 .5rem"></p>
+    <button id="rewardNow" type="button" class="big">Free item now</button>
+    <button id="rewardSave" type="button" class="secondary">Save the reward for later</button>
+  </div>
   <button id="cancel" class="secondary">Cancel</button>
 </section>
 
@@ -54,6 +65,7 @@
   <button id="retry" class="big hidden">Try again</button>
   <p id="retryNote" class="muted hidden">Safe to tap: the same request is sent again, so the card is never stamped twice.</p>
   <button id="doRedeem" class="big hidden">Give reward now</button>
+  <button id="doSave" class="secondary hidden">Save for later</button>
   <button id="next" class="secondary">Next customer</button>
 </section>
 
@@ -91,6 +103,8 @@ const ERRORS = {
   too_soon: 'This card was stamped less than a minute ago, so no stamp was added. For several items, use + before confirming.',
   bad_stamps: 'Choose between 1 and 10 stamps.',
   too_many: "That's more than one reward's worth. Add the stamps in two goes.",
+  save_full: 'This card already holds the most saved rewards. Give the reward now instead.',
+  no_saved: 'This card has no saved reward left.',
   ambiguous: 'That code matches more than one card. Please scan the QR instead.',
   bad_code: "That doesn't look like a card code.",
   not_full: 'The card is not full yet.',
@@ -159,6 +173,8 @@ let howMany = 1;
 function setHowMany(n) {
   howMany = Math.max(1, Math.min(10, n));
   $('howMany').textContent = howMany;
+  $('choice').classList.add('hidden');
+  $('doStamp').classList.remove('hidden');
   $('less').disabled = howMany === 1;
   $('more').disabled = howMany === 10;
   $('doStamp').textContent = howMany === 1 ? 'Confirm stamp' : `Confirm ${howMany} stamps`;
@@ -166,12 +182,40 @@ function setHowMany(n) {
 $('less').addEventListener('click', () => setHowMany(howMany - 1));
 $('more').addEventListener('click', () => setHowMany(howMany + 1));
 
+// What the scanned card holds (count, saved rewards), fetched while staff choose. Optional: stamping works without it.
+let info = null;
+const shortDate = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+async function loadInfo(card) {
+  info = null;
+  ['cardState', 'savedBox'].forEach((id) => $(id).classList.add('hidden'));
+  const res = await call({ action: 'cardinfo', cafe: staff.cafe, ...auth(), card });
+  if (current !== card) return; // staff moved on
+  if (!res.ok) {
+    if (['wrong_cafe', 'redeemed', 'not_found'].includes(res.error)) {
+      $('cardState').textContent = ERRORS[res.error];
+      $('cardState').classList.remove('hidden');
+    }
+    return;
+  }
+  info = res;
+  const c = res.card;
+  $('cardState').textContent = c.full ? `Card complete: ${c.count}/${c.target}` : `Now ${c.count}/${c.target}`;
+  $('cardState').classList.remove('hidden');
+  if (res.saved.length) {
+    const n = res.saved.length;
+    $('savedText').querySelector('strong').textContent =
+      `${plural(n, 'saved reward')} (${res.reward}). ${n > 1 ? 'Next one runs' : 'Runs'} out ${shortDate(res.saved[0])}.`;
+    $('savedBox').classList.remove('hidden');
+  }
+}
+
 function askConfirm(card) {
   current = card;
   $('confirmCode').textContent = fmt(card);
   $('doStamp').disabled = false;
   setHowMany(1);
   showOnly('confirm');
+  loadInfo(card);
 }
 
 function showResult(res, okText) {
@@ -189,6 +233,7 @@ function showResult(res, okText) {
     box.textContent = res.error === 'full' ? 'Card is full. Give the reward?' : (ERRORS[res.error] || 'Something went wrong. Try again.');
   }
   if (res.card && res.card.full) $('doRedeem').classList.remove('hidden');
+  $('doSave').classList.toggle('hidden', !(res.ok && res.card?.full && res.canSave));
   showReward(res);
   showOnly('result');
 }
@@ -215,11 +260,13 @@ $('manual').addEventListener('submit', (e) => {
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const OK_TEXT = {
   stamp: (res) => {
-    if (res.rewardGiven) return res.added ? `${plural(res.added, 'stamp')} added. Card complete.` : 'Card complete.';
+    if (res.rewardGiven || res.rewardSaved) return res.added ? `${plural(res.added, 'stamp')} added. Card complete.` : 'Card complete.';
     const n = res.added || 1;
     return n === 1 ? 'Stamped.' : `${n} stamps added.`;
   },
   redeem: () => 'Reward given. A new card has started.',
+  savereward: () => 'Reward saved. A new card has started.',
+  usereward: () => 'Saved reward used.',
 };
 
 // The big "card complete" message: give the reward now (it was part of this order), or offer it.
@@ -227,12 +274,21 @@ function showReward(res) {
   const pop = $('rewardPop');
   const what = res.reward ? ` (${res.reward})` : '';
   let title = '', body = '';
+  const moved = res.carried ? ` ${plural(res.carried, 'stamp')} moved to the new card.` : '';
   if (res.ok && res.rewardGiven) {
     title = `Give the reward now${what}`;
-    body = `One item in this order is free.${res.carried ? ` ${plural(res.carried, 'stamp')} moved to the new card.` : ''}`;
+    body = `One item in this order is free.${moved}`;
+  } else if (res.ok && res.rewardSaved) {
+    title = 'Reward saved';
+    body = `Valid until ${shortDate(res.savedUntil)}. It shows on their card.${moved}`;
+  } else if (res.ok && res.rewardUsed) {
+    title = `Give the saved reward now${what}`;
+    body = res.saved.length ? `Saved rewards left: ${res.saved.length}.` : 'No saved rewards left.';
   } else if (res.ok && res.card?.full) {
     title = 'Card complete!';
-    body = `Give the reward now${what}, or keep it for their next visit: it's given at the next scan.`;
+    body = res.canSave
+      ? `Give the reward now${what}, or save it for later (valid ${res.saveDays} days).`
+      : `Give the reward now${what}, or keep it for their next visit: it's given at the next scan.`;
   }
   pop.classList.toggle('hidden', !title);
   pop.querySelector('.pop-title').textContent = title;
@@ -246,11 +302,44 @@ async function run(body) {
   showResult(res, OK_TEXT[body.action](res));
 }
 
-$('doStamp').addEventListener('click', async () => {
-  $('doStamp').disabled = true;
+function stampBody(reward) {
   const body = { action: 'stamp', cafe: staff.cafe, ...auth(), card: current, req: newReq() };
   if (howMany > 1) body.stamps = howMany;
-  await run(body);
+  if (reward) body.reward = reward;
+  return body;
+}
+
+$('doStamp').addEventListener('click', async () => {
+  // More items than space and saving is allowed: ask first, free item now or save the reward.
+  const room = info ? info.card.target - info.card.count : Infinity;
+  if (info && howMany > room && info.canSave) {
+    const now = howMany - room - 1, later = howMany - room;
+    $('choiceText').textContent = room ? `${plural(room, 'stamp')} ${room === 1 ? 'completes' : 'complete'} the card.` : 'The card is already full.';
+    $('rewardNow').textContent = `Free item now${now ? ` (${plural(now, 'stamp')} on the new card)` : ''}`;
+    $('rewardSave').textContent = `Save it for ${info.saveDays} days${later ? ` (${plural(later, 'stamp')} on the new card)` : ''}`;
+    $('choice').classList.remove('hidden');
+    $('doStamp').classList.add('hidden');
+    return;
+  }
+  $('doStamp').disabled = true;
+  await run(stampBody());
+});
+for (const [id, choice] of [['rewardNow', 'now'], ['rewardSave', 'save']]) {
+  $(id).addEventListener('click', async () => {
+    $('rewardNow').disabled = $('rewardSave').disabled = true; // one tap, one request
+    await run(stampBody(choice));
+    $('rewardNow').disabled = $('rewardSave').disabled = false;
+  });
+}
+$('useSaved').addEventListener('click', async () => {
+  $('useSaved').disabled = true;
+  await run({ action: 'usereward', cafe: staff.cafe, ...auth(), card: current, req: newReq() });
+  $('useSaved').disabled = false;
+});
+$('doSave').addEventListener('click', async () => {
+  $('doSave').disabled = true;
+  await run({ action: 'savereward', cafe: staff.cafe, ...auth(), card: current, req: newReq() });
+  $('doSave').disabled = false;
 });
 
 $('doRedeem').addEventListener('click', async () => {

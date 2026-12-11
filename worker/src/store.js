@@ -21,11 +21,13 @@ const toCafe = (r) => r && ({
   reward: r.reward,
   color: r.color,
   logoVersion: r.logo_version || 0,
+  saveMax: r.save_max ?? 3,
+  saveDays: r.save_days ?? 30,
   createdAt: r.created_at,
 });
 
 // Every column except the logo bytes, which are only read by getLogo.
-const CAFE_COLS = 'id, name, target, secret_hash, owner_email, reward, color, logo_version, created_at';
+const CAFE_COLS = 'id, name, target, secret_hash, owner_email, reward, color, logo_version, save_max, save_days, created_at';
 
 export function D1Store(db) {
   const one = (sql, ...args) => db.prepare(sql).bind(...args).first();
@@ -45,14 +47,17 @@ export function D1Store(db) {
     closeCafe: async (id) => {
       const [cards] = await db.batch([
         db.prepare('DELETE FROM cards WHERE cafe_id = ?').bind(id),
+        db.prepare('DELETE FROM saved_rewards WHERE cafe_id = ?').bind(id),
         db.prepare('DELETE FROM cafes WHERE id = ?').bind(id),
       ]);
       return cards.meta.changes;
     },
     updateCafe: (id, f) => run(
       `UPDATE cafes SET name = COALESCE(?, name), target = COALESCE(?, target), secret_hash = COALESCE(?, secret_hash),
-       reward = COALESCE(?, reward), color = COALESCE(?, color) WHERE id = ?`,
-      f.name ?? null, f.target ?? null, f.secretHash ?? null, f.reward ?? null, f.color ?? null, id),
+       reward = COALESCE(?, reward), color = COALESCE(?, color),
+       save_max = COALESCE(?, save_max), save_days = COALESCE(?, save_days) WHERE id = ?`,
+      f.name ?? null, f.target ?? null, f.secretHash ?? null, f.reward ?? null, f.color ?? null,
+      f.saveMax ?? null, f.saveDays ?? null, id),
     /** Stores a new logo and returns its new version number. */
     setLogo: async (id, bytes) => (await one(
       'UPDATE cafes SET logo = ?, logo_version = logo_version + 1 WHERE id = ? RETURNING logo_version', bytes, id))?.logo_version,
@@ -70,7 +75,27 @@ export function D1Store(db) {
       'INSERT INTO cards (card_id, cafe_id, pass_id, count, redeemed, last_stamp_at) VALUES (?, ?, ?, ?, ?, ?)',
       c.cardId, c.cafeId, c.passId, c.count, c.redeemed ? 1 : 0, c.lastStampAt),
     deleteCard: (cardId) => run('DELETE FROM cards WHERE card_id = ?', cardId),
-    removePass: async (passId) => (await run('DELETE FROM cards WHERE pass_id = ?', passId)).meta.changes,
+    removePass: async (passId) => {
+      const [cards] = await db.batch([
+        db.prepare('DELETE FROM cards WHERE pass_id = ?').bind(passId),
+        db.prepare('DELETE FROM saved_rewards WHERE pass_id = ?').bind(passId),
+      ]);
+      return cards.meta.changes;
+    },
+
+    // ---------- saved rewards ----------
+    /** A pass's rewards that are saved, unused and not expired, soonest to expire first. */
+    savedOfPass: async (passId, now) => (await all(
+      'SELECT id, expires_at FROM saved_rewards WHERE pass_id = ? AND used_at IS NULL AND expires_at > ? ORDER BY expires_at, id',
+      passId, now)).map((r) => ({ id: r.id, expiresAt: r.expires_at })),
+    savedOfCafe: async (cafeId) => (await all(
+      'SELECT card_id, saved_at, expires_at, used_at FROM saved_rewards WHERE cafe_id = ?', cafeId))
+      .map((r) => ({ cardId: r.card_id, savedAt: r.saved_at, expiresAt: r.expires_at, usedAt: r.used_at })),
+    /** Gives the saved reward that expires first. Returns true if one was used. */
+    useSaved: async (passId, now) => (await run(
+      `UPDATE saved_rewards SET used_at = ? WHERE used_at IS NULL AND id = (
+         SELECT id FROM saved_rewards WHERE pass_id = ? AND used_at IS NULL AND expires_at > ? ORDER BY expires_at, id LIMIT 1)`,
+      now, passId, now)).meta.changes === 1,
 
     /** Adds a stamp only if nobody changed the card since it was read. Returns true if it did. */
     stampIf: async (card, newCount, now) => (await run(
@@ -81,8 +106,8 @@ export function D1Store(db) {
      * Fills the card (from its current count), marks it redeemed and adds the next card with the
      * carried stamps, all or nothing. Returns true if it did. Refused if the card changed meanwhile.
      */
-    completeAndCarry: async (old, fresh, target, now) => {
-      const [, ins] = await db.batch([
+    completeAndCarry: async (old, fresh, target, now, save = null) => {
+      const steps = [
         db.prepare('UPDATE cards SET count = ?, last_stamp_at = ?, redeemed = 1 WHERE card_id = ? AND count = ? AND redeemed = 0')
           .bind(target, now, old.cardId, old.count),
         // Only if the update above just happened: the old card is redeemed at `now` and its pass has no active card.
@@ -90,7 +115,15 @@ export function D1Store(db) {
                     SELECT ?, cafe_id, pass_id, ?, 0, ? FROM cards c WHERE card_id = ? AND redeemed = 1 AND last_stamp_at = ?
                       AND NOT EXISTS (SELECT 1 FROM cards a WHERE a.pass_id = c.pass_id AND a.redeemed = 0)`)
           .bind(fresh.cardId, fresh.count, fresh.lastStampAt, old.cardId, now),
-      ]);
+      ];
+      // Saved for later: the reward is kept, valid until save.expiresAt (only if the next card was just added).
+      if (save) {
+        steps.push(db.prepare(`INSERT INTO saved_rewards (cafe_id, pass_id, card_id, saved_at, expires_at)
+                               SELECT cafe_id, pass_id, card_id, ?, ? FROM cards WHERE card_id = ?
+                                 AND EXISTS (SELECT 1 FROM cards WHERE card_id = ?)`)
+          .bind(now, save.expiresAt, old.cardId, fresh.cardId));
+      }
+      const [, ins] = await db.batch(steps);
       return ins.meta.changes === 1;
     },
 

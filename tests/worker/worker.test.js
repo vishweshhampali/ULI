@@ -75,7 +75,7 @@ describe('café sign-up and management', () => {
   it('creates a café with a staff token that works, and sets up its pass class', async () => {
     const r = await s.signup('Corner Café', 3);
     expect(r.ok).toBe(true);
-    expect(r.cafe).toEqual({ id: expect.any(String), name: 'Corner Café', target: 3, reward: 'A free treat', color: '#5b3a29', logoUrl: null });
+    expect(r.cafe).toEqual({ id: expect.any(String), name: 'Corner Café', target: 3, reward: 'A free treat', color: '#5b3a29', logoUrl: null, saveMax: 3, saveDays: 30 });
     expect(r.cafe.id).toMatch(/^corner-cafe-[0-9a-z]{5}$/);
     expect(r.staffToken).toMatch(/^[0-9A-Z]{32}$/);
     const [row] = rows(s, 'SELECT * FROM cafes');
@@ -244,7 +244,7 @@ describe('café branding', () => {
   it('the public café info shows branding and nothing about the owner', async () => {
     const r = await signupWith({ reward: 'Free coffee' });
     const info = await s.call({ action: 'cafeinfo', cafe: r.cafe.id });
-    expect(info).toEqual({ ok: true, cafe: { id: r.cafe.id, name: 'Bean Bar', target: 8, reward: 'Free coffee', color: '#5b3a29', logoUrl: null } });
+    expect(info).toEqual({ ok: true, cafe: { id: r.cafe.id, name: 'Bean Bar', target: 8, reward: 'Free coffee', color: '#5b3a29', logoUrl: null, saveMax: 3, saveDays: 30 } });
     expect(JSON.stringify(info)).not.toContain(OWNER);
     expect(await s.call({ action: 'cafeinfo', cafe: 'nope' })).toEqual({ ok: false, error: 'unknown_cafe' });
   });
@@ -296,12 +296,123 @@ describe('join', () => {
   });
 });
 
+describe('saved rewards', () => {
+  const DAY = 24 * 3600 * 1000;
+  let s, cafe, cardId;
+  const act = (action, card, extra = {}) => s.call({ action, cafe: cafe.cafe.id, token: cafe.staffToken, card, ...extra });
+  const savedRows = () => rows(s, 'SELECT used_at, expires_at FROM saved_rewards');
+  // Fills the current card of the pass that `cardId` started; returns that card's ID.
+  const fill = async (id) => {
+    for (let i = 0; i < 3; i++) {
+      const r = await act('stamp', id);
+      expect(r.ok).toBe(true);
+      s.tick(61_000);
+    }
+    return id;
+  };
+  const current = () => rows(s, 'SELECT card_id FROM cards WHERE redeemed = 0 ORDER BY rowid DESC')[0].card_id;
+
+  beforeEach(async () => {
+    s = setup();
+    cafe = await s.signup('Bean Bar', 3);
+    cardId = (await s.join(cafe.cafe.id)).cardId;
+  });
+
+  it('cards info: count and saved rewards, nothing changed', async () => {
+    expect(await act('cardinfo', cardId)).toEqual({ ok: true, card: { shortCode: formatShortCode(cardId), count: 0, target: 3, full: false },
+      reward: 'A free treat', saved: [], canSave: true, saveDays: 30 });
+    expect(await s.call({ action: 'cardinfo', cafe: cafe.cafe.id, token: 'wrong', card: cardId })).toEqual({ ok: false, error: 'unauthorised' });
+  });
+
+  it('save a full card for later: new card starts, pass shows it, then use it', async () => {
+    await fill(cardId);
+    const r = await act('savereward', cardId, { req: 'reqSaveReward0000' });
+    expect(r).toMatchObject({ ok: true, rewardSaved: true, card: { count: 0 }, canSave: true, savedUntil: s.clock.t + 30 * DAY });
+    expect(r.saved).toEqual([s.clock.t + 30 * DAY]);
+    expect(s.wallet.calls.at(-1)[0]).toBe('markRedeemed');
+    expect(s.wallet.calls.at(-1)[2].saved).toHaveLength(1);
+    const next = current();
+    expect(next).not.toBe(cardId);
+
+    // Owner sees it as saved, not given.
+    const list = await s.call({ action: 'cafecards', cafe: cafe.cafe.id, idToken: idToken(OWNER), nonce: NONCE });
+    expect(list.summary).toMatchObject({ rewards: 0, saved: 1 });
+    expect(list.cards.find((c) => c.code === formatShortCode(cardId)).reward).toBe('saved');
+
+    // Next visit: staff see it and give it.
+    expect((await act('cardinfo', next)).saved).toHaveLength(1);
+    expect(await act('usereward', next, { req: 'reqUseReward00000' })).toMatchObject({ ok: true, rewardUsed: true, saved: [], card: { count: 0 } });
+    expect(await act('usereward', next, { req: 'reqUseReward00000' })).toMatchObject({ ok: true, rewardUsed: true }); // retry: same answer
+    expect(await act('usereward', next)).toEqual({ ok: false, error: 'no_saved' });
+    const after = await s.call({ action: 'cafecards', cafe: cafe.cafe.id, idToken: idToken(OWNER), nonce: NONCE });
+    expect(after.summary).toMatchObject({ rewards: 1, saved: 0 });
+  });
+
+  it('saving during an order: every item is stamped, the extra go on the new card', async () => {
+    await act('stamp', cardId); s.tick(61_000);
+    await act('stamp', cardId); s.tick(61_000); // 2 of 3
+    const r = await act('stamp', cardId, { stamps: 3, reward: 'save' });
+    expect(r).toMatchObject({ ok: true, rewardSaved: true, added: 1, carried: 2, card: { count: 2 } });
+    expect(savedRows()).toHaveLength(1);
+  });
+
+  it('caps saved rewards at the café limit, and refuses to save when off', async () => {
+    await s.call({ action: 'updatecafe', cafe: cafe.cafe.id, idToken: idToken(OWNER), nonce: NONCE, saveMax: 1 });
+    await fill(cardId);
+    expect((await act('savereward', cardId)).ok).toBe(true);
+    const next = current();
+    await fill(next);
+    expect(await act('savereward', next)).toEqual({ ok: false, error: 'save_full' });
+    expect(await act('stamp', next, { reward: 'save' })).toEqual({ ok: false, error: 'save_full' });
+    expect((await act('cardinfo', next)).canSave).toBe(false);
+    // Giving the reward now still works.
+    expect(await act('stamp', next)).toMatchObject({ ok: true, rewardGiven: true });
+
+    await s.call({ action: 'updatecafe', cafe: cafe.cafe.id, idToken: idToken(OWNER), nonce: NONCE, saveMax: 0 });
+    expect((await act('cardinfo', current())).canSave).toBe(false);
+  });
+
+  it('saved rewards expire after the café\'s number of days', async () => {
+    await s.call({ action: 'updatecafe', cafe: cafe.cafe.id, idToken: idToken(OWNER), nonce: NONCE, saveDays: 7 });
+    await fill(cardId);
+    await act('savereward', cardId);
+    const next = current();
+    s.tick(7 * DAY + 1);
+    expect((await act('cardinfo', next)).saved).toEqual([]);
+    expect(await act('usereward', next)).toEqual({ ok: false, error: 'no_saved' });
+    const list = await s.call({ action: 'cafecards', cafe: cafe.cafe.id, idToken: idToken(OWNER), nonce: NONCE });
+    expect(list.cards.find((c) => c.code === formatShortCode(cardId)).reward).toBe('expired');
+  });
+
+  it('café settings stay within the limits', async () => {
+    const set = (f) => s.call({ action: 'updatecafe', cafe: cafe.cafe.id, idToken: idToken(OWNER), nonce: NONCE, ...f });
+    for (const bad of [{ saveMax: 4 }, { saveMax: -1 }, { saveMax: 1.5 }, { saveDays: 6 }, { saveDays: 91 }, { saveDays: 'x' }]) {
+      expect(await set(bad)).toEqual({ ok: false, error: 'bad_save' });
+    }
+    expect((await set({ saveMax: 2, saveDays: 60 })).cafe).toMatchObject({ saveMax: 2, saveDays: 60 });
+    expect((await s.call({ action: 'cafeinfo', cafe: cafe.cafe.id })).cafe).toMatchObject({ saveMax: 2, saveDays: 60 });
+  });
+
+  it('removing a card or closing the café deletes its saved rewards too', async () => {
+    await fill(cardId);
+    await act('savereward', cardId);
+    await s.call({ action: 'removecard', cafe: cafe.cafe.id, idToken: idToken(OWNER), nonce: NONCE, code: formatShortCode(current()) });
+    expect(savedRows()).toHaveLength(0);
+    const other = (await s.join(cafe.cafe.id)).cardId;
+    await fill(other);
+    await act('savereward', other);
+    await s.call({ action: 'closecafe', cafe: cafe.cafe.id, idToken: idToken(OWNER), nonce: NONCE, confirmName: 'Bean Bar' });
+    expect(savedRows()).toHaveLength(0);
+  });
+});
+
 describe('stamp', () => {
   let s, cafe, cardId;
   beforeEach(async () => { s = setup(); cafe = await s.signup('Corner Cafe', 9); cardId = (await s.join(cafe.cafe.id)).cardId; });
 
   it('stamps by full ID or short code and updates the pass', async () => {
-    expect(await cafe.staff(cardId)).toEqual({ ok: true, walletSynced: true, added: 1, card: { shortCode: formatShortCode(cardId), count: 1, target: 9, full: false } });
+    expect(await cafe.staff(cardId)).toEqual({ ok: true, walletSynced: true, added: 1, reward: 'A free treat', saved: [], canSave: true, saveDays: 30,
+      card: { shortCode: formatShortCode(cardId), count: 1, target: 9, full: false } });
     s.tick(61_000);
     expect(await cafe.staff(formatShortCode(cardId).toLowerCase())).toMatchObject({ ok: true, card: { count: 2 } });
     expect(s.wallet.calls.at(-1)[0]).toBe('updateCount');
@@ -311,7 +422,7 @@ describe('stamp', () => {
     expect(await cafe.staff(cardId, 'reqTwoStamps0000', 2)).toMatchObject({ ok: true, added: 2, card: { count: 2, full: false } });
     expect(await cafe.staff(cardId, 'reqTwoStamps0000', 2)).toMatchObject({ ok: true, added: 2, card: { count: 2 } }); // same request: same answer
     s.tick(61_000);
-    expect(await cafe.staff(cardId, undefined, 7)).toMatchObject({ ok: true, added: 7, reward: '', card: { count: 9, full: true } });
+    expect(await cafe.staff(cardId, undefined, 7)).toMatchObject({ ok: true, added: 7, reward: 'A free treat', card: { count: 9, full: true } });
     for (const bad of [0, 11, 1.5, 'x']) {
       expect(await cafe.staff(cardId, undefined, bad)).toEqual({ ok: false, error: 'bad_stamps' });
     }
@@ -448,9 +559,9 @@ describe('café owner: cards, download data, removal, alerts', () => {
     await s.call({ action: 'redeem', cafe: cafe.cafe.id, token: cafe.staffToken, card: a });
     await cafe.staff(b);
     const r = await owner({ action: 'cafecards', cafe: cafe.cafe.id });
-    expect(r.summary).toEqual({ customers: 2, collecting: 2, stamps: 3, rewards: 1 });
+    expect(r.summary).toEqual({ customers: 2, collecting: 2, stamps: 3, rewards: 1, saved: 0 });
     expect(r.cards).toHaveLength(3);
-    expect(r.cards.find((c) => c.code === formatShortCode(a))).toMatchObject({ count: 2, redeemed: true });
+    expect(r.cards.find((c) => c.code === formatShortCode(a))).toMatchObject({ count: 2, redeemed: true, reward: 'given' });
     expect(JSON.stringify(r)).not.toContain(a);
     expect(JSON.stringify(r)).not.toContain(b);
     const passA = rows(s, `SELECT pass_id FROM cards WHERE card_id = '${a}'`)[0].pass_id;
@@ -566,6 +677,11 @@ describe('GoogleWalletProvider', () => {
       secondaryLoyaltyPoints: { label: 'Reward ready!', balance: { string: 'Free coffee' } },
       textModulesData: [{ id: 'status', header: 'Card complete!', body: 'Show this card at the counter to collect your reward: Free coffee.' }],
     });
+    // Saved rewards show on the pass with the date the first one runs out.
+    await w.updateCount({ ...card, count: 0, saved: [{ expiresAt: Date.UTC(2027, 0, 10) }, { expiresAt: Date.UTC(2027, 1, 1) }] }, cafe);
+    expect(sent.at(-1).body.textModulesData).toEqual([
+      { id: 'saved', header: 'Saved rewards: 2', body: 'Free coffee. Ask at the counter. Use by 10 Jan 2027 (the first one).' },
+    ]);
     expect(sent.filter((x) => x.url.includes('oauth2'))).toHaveLength(1); // token reused
   });
 });

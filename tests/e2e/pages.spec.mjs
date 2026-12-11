@@ -6,16 +6,20 @@ const CARD = '7K3QW9XBDFGHJKMNPQRSTVWXYZ';
 const SHORT = '7K3Q-W9XB';
 
 /** Mock the Apps Script API. `reply(body)` returns the JSON the server would send. */
-async function mockApi(page, reply) {
+// The stamp page looks a card up ('cardinfo') right after a scan. Those lookups are kept apart in
+// requests.lookups, and answered by `info` (default: not available, so the page works without it).
+async function mockApi(page, reply, info = () => ({ ok: false, error: 'unknown_action' })) {
   const requests = [];
+  requests.lookups = [];
   await page.route(isApi, async (route) => {
     const body = JSON.parse(route.request().postData() || '{}');
-    requests.push(body);
+    const lookup = body.action === 'cardinfo';
+    (lookup ? requests.lookups : requests).push(body);
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       headers: { 'Access-Control-Allow-Origin': '*' },
-      body: JSON.stringify(reply(body)),
+      body: JSON.stringify(lookup ? info(body) : reply(body)),
     });
   });
   return requests;
@@ -149,6 +153,70 @@ test.describe('stamp page', () => {
     await expect(page.getByRole('button', { name: 'Give reward now' })).toBeHidden(); // already given
   });
 
+  const scan = async (page) => {
+    await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
+    await page.getByRole('button', { name: 'Use code' }).click();
+  };
+  const info = (count, saved = [], canSave = true) => () => ({ ok: true, card: card(count), reward: 'Free coffee', saved, canSave, saveDays: 30 });
+
+  test('after a scan: shows the count and a saved reward, which staff can give', async ({ page }) => {
+    const expires = Date.UTC(2027, 0, 10, 12);
+    const requests = await mockApi(page, () => ({ ok: true, rewardUsed: true, reward: 'Free coffee', saved: [], canSave: true, card: card(4) }),
+      info(4, [expires]));
+    await page.goto('/stamp.html#c=cafe-a&k=S');
+    await scan(page);
+    await expect(page.locator('#cardState')).toHaveText('Now 4/9');
+    await expect(page.locator('#savedBox')).toContainText('1 saved reward (Free coffee). Runs out');
+    await page.getByRole('button', { name: 'Use a saved reward' }).click();
+    await expect(page.locator('#rewardPop .pop-title')).toHaveText('Give the saved reward now (Free coffee)');
+    await expect(page.locator('#rewardPop .pop-body')).toHaveText('No saved rewards left.');
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ action: 'usereward', card: CARD, token: 'S' });
+    expect(requests.lookups[0]).toMatchObject({ action: 'cardinfo', card: CARD });
+  });
+
+  test('order bigger than the space left: staff choose free item now or save the reward', async ({ page }) => {
+    const requests = await mockApi(page, (b) => ({ ok: true, added: 1, carried: 3, rewardSaved: true, savedUntil: Date.UTC(2027, 0, 10),
+      reward: 'Free coffee', saved: [Date.UTC(2027, 0, 10)], canSave: true, card: card(3) }), info(8));
+    await page.goto('/stamp.html#c=cafe-a&k=S');
+    await scan(page);
+    await expect(page.locator('#cardState')).toHaveText('Now 8/9');
+    for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'One stamp more' }).click();
+    await page.getByRole('button', { name: 'Confirm 4 stamps' }).click();
+    await expect(page.locator('#choice')).toContainText('1 stamp completes the card.');
+    await expect(page.getByRole('button', { name: 'Free item now (2 stamps on the new card)' })).toBeVisible();
+    expect(requests).toHaveLength(0); // nothing sent until staff choose
+    await page.getByRole('button', { name: 'Save it for 30 days (3 stamps on the new card)' }).click();
+    await expect(page.locator('#rewardPop .pop-title')).toHaveText('Reward saved');
+    await expect(page.locator('#rewardPop .pop-body')).toContainText('3 stamps moved to the new card.');
+    expect(requests[0]).toMatchObject({ action: 'stamp', stamps: 4, reward: 'save' });
+  });
+
+  test('saving not allowed (off or full): no choice, the order just includes the free item', async ({ page }) => {
+    const requests = await mockApi(page, () => ({ ok: true, added: 1, carried: 0, rewardGiven: true, reward: 'Free coffee', saved: [], canSave: false, card: card(0) }),
+      info(8, [], false));
+    await page.goto('/stamp.html#c=cafe-a&k=S');
+    await scan(page);
+    await expect(page.locator('#cardState')).toHaveText('Now 8/9');
+    await page.getByRole('button', { name: 'One stamp more' }).click();
+    await page.getByRole('button', { name: 'Confirm 2 stamps' }).click();
+    await expect(page.locator('#rewardPop .pop-title')).toHaveText('Give the reward now (Free coffee)');
+    expect(requests[0]).not.toHaveProperty('reward');
+  });
+
+  test('card filled exactly: Save for later keeps the reward and starts a new card', async ({ page }) => {
+    const requests = await mockApi(page, (b) => (b.action === 'stamp'
+      ? { ok: true, added: 1, reward: 'Free coffee', saved: [], canSave: true, saveDays: 30, card: card(9) }
+      : { ok: true, rewardSaved: true, savedUntil: Date.UTC(2027, 0, 10), reward: 'Free coffee', saved: [1], canSave: true, card: card(0) }));
+    await page.goto('/stamp.html#c=cafe-a&k=S');
+    await scan(page);
+    await page.getByRole('button', { name: 'Confirm stamp' }).click();
+    await expect(page.locator('#rewardPop')).toContainText('or save it for later (valid 30 days)');
+    await page.getByRole('button', { name: 'Save for later' }).click();
+    await expect(page.locator('#resultMsg')).toHaveText('Reward saved. A new card has started.');
+    expect(requests.map((x) => x.action)).toEqual(['stamp', 'savereward']);
+  });
+
   for (const [error, text] of [
     ['wrong_cafe', 'This card belongs to a different café.'],
     ['redeemed', 'This card was already redeemed.'],
@@ -170,7 +238,9 @@ test.describe('stamp page', () => {
     const sent = [];
     let online = false;
     await page.route(isApi, async (route) => {
-      sent.push(JSON.parse(route.request().postData()));
+      const body = JSON.parse(route.request().postData());
+      if (body.action === 'cardinfo') return route.abort(); // the lookup is optional
+      sent.push(body);
       if (!online) return route.abort();
       await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
         body: JSON.stringify({ ok: true, card: card(5) }) });
@@ -408,7 +478,7 @@ test.describe('café owner page', () => {
 
   test('dashboard: totals, card design save, download, remove a card', async ({ page }) => {
     await signedIn(page);
-    const cafe = { id: 'corner-cafe-ab12c', name: 'Corner Café', target: 9, reward: 'Free coffee', color: '#5b3a29', logoUrl: null };
+    const cafe = { id: 'corner-cafe-ab12c', name: 'Corner Café', target: 9, reward: 'Free coffee', color: '#5b3a29', logoUrl: null, saveMax: 3, saveDays: 30 };
     const cards = [
       { code: 'ABCD-EFGH', customer: 'P1P1P1', count: 9, redeemed: true, lastStampAt: Date.parse('2026-11-30T10:05:00') },
       { code: 'JKMN-PQRS', customer: 'P1P1P1', count: 2, redeemed: false, lastStampAt: Date.parse('2026-12-01T08:00:00') },
@@ -433,6 +503,13 @@ test.describe('café owner page', () => {
     await page.getByRole('button', { name: 'Save changes' }).click();
     await expect(page.locator('#msg')).toContainText('Saved');
     expect(requests.find((r) => r.action === 'updatecafe')).toMatchObject({ cafe: 'corner-cafe-ab12c', reward: 'Free cake', target: 9 });
+    // Saved rewards: Off hides the days; 2 for 60 days is sent.
+    await page.getByRole('button', { name: 'Off', exact: true }).click();
+    await expect(page.getByText('Each saved reward lasts')).toBeHidden();
+    await page.getByRole('button', { name: '2', exact: true }).last().click();
+    await page.getByRole('button', { name: '60 days' }).click();
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    expect(requests.filter((r) => r.action === 'updatecafe').at(-1)).toMatchObject({ saveMax: 2, saveDays: 60 });
     expect(requests.find((r) => r.action === 'updatecafe')).not.toHaveProperty('logo'); // logo only sent when changed
 
     await page.getByRole('tab', { name: 'Customers' }).click();

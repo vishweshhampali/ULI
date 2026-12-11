@@ -127,6 +127,7 @@
       <div><b id="tCollecting">–</b>cards collecting</div>
       <div><b id="tStamps">–</b>stamps given</div>
       <div><b id="tRewards">–</b>rewards given</div>
+      <div><b id="tSaved">–</b>rewards saved</div>
     </div>
     <div class="dashPreview"></div>
     <button id="addCafe" type="button" class="secondary">Add another café</button>
@@ -135,6 +136,7 @@
   <div data-panel="design" class="hidden">
     <div class="basics"></div>
     <div class="look"></div>
+    <div class="saving"></div>
     <p class="hint">Preview:</p>
     <div class="preview"></div>
     <button id="saveDesign" type="button">Save changes</button>
@@ -192,6 +194,14 @@
   <div class="chips stampChips"></div>
 </template>
 
+<template id="savingTpl">
+  <span class="field-title">Saved rewards <span class="hint">(a customer can keep a full card's reward for a later visit)</span></span>
+  <div class="chips saveMaxChips"></div>
+  <div class="saveDaysRow">
+    <span class="field-title">Each saved reward lasts</span>
+    <div class="chips wide saveDaysChips"></div>
+  </div>
+</template>
 <template id="lookTpl">
   <span class="field-title">Card colour</span>
   <div class="swatches"></div>
@@ -371,7 +381,35 @@ function checkBasics(d) {
   return null;
 }
 
-const cafeBody = (d) => ({ name: d.name, reward: d.reward, target: d.target, color: d.color, ...(d.logo ? { logo: d.logo } : {}) });
+const cafeBody = (d) => ({
+  name: d.name, reward: d.reward, target: d.target, color: d.color, ...(d.logo ? { logo: d.logo } : {}),
+  ...(d.saveMax !== undefined ? { saveMax: d.saveMax, saveDays: d.saveDays } : {}),
+});
+
+// Saved rewards: how many a card may hold (Off to 3) and how long each lasts (7 to 90 days).
+function bindSaving(root, draft) {
+  root.innerHTML = '';
+  root.append($('savingTpl').content.cloneNode(true));
+  const chipRow = (box, options, key, label, after) => {
+    for (const n of options) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label(n);
+      b.setAttribute('aria-pressed', String(n === draft[key]));
+      b.addEventListener('click', () => {
+        draft[key] = n;
+        box.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        after();
+      });
+      box.append(b);
+    }
+  };
+  const days = root.querySelector('.saveDaysRow');
+  const showDays = () => days.classList.toggle('hidden', !draft.saveMax);
+  chipRow(root.querySelector('.saveMaxChips'), [0, 1, 2, 3], 'saveMax', (n) => (n ? String(n) : 'Off'), showDays);
+  chipRow(root.querySelector('.saveDaysChips'), [7, 14, 30, 60, 90], 'saveDays', (n) => `${n} days`, () => {});
+  showDays();
+}
 
 // ---------- set-up progress kept on this device (for the Getting started list) ----------
 const markDone = (cafeId, what) => localStorage.setItem(`setup:${what}:${cafeId}`, '1');
@@ -463,9 +501,10 @@ const when = (ms) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 /** CSV that Excel and Google Sheets both open (UTF-8 with BOM). Values are codes, numbers and dates only. */
+const REWARD_CSV = { given: 'Yes', saved: 'Saved', expired: 'Saved, expired', '': '' };
 function toCsv(cards) {
   const rows = [['Card code', 'Customer', 'Stamps', 'Reward given', 'Last stamp']]
-    .concat(cards.map((k) => [k.code, k.customer, k.count, k.redeemed ? 'Yes' : '', when(k.lastStampAt)]));
+    .concat(cards.map((k) => [k.code, k.customer, k.count, REWARD_CSV[k.reward] ?? (k.redeemed ? 'Yes' : ''), when(k.lastStampAt)]));
   return '﻿' + rows.map((r) => r.join(',')).join('\r\n') + '\r\n';
 }
 
@@ -489,6 +528,7 @@ async function loadCards() {
   $('tCollecting').textContent = t.collecting;
   $('tStamps').textContent = t.stamps;
   $('tRewards').textContent = t.rewards;
+  $('tSaved').textContent = t.saved ?? 0;
   $('download').disabled = false;
   lastSummary = t;
   renderChecklist();
@@ -545,7 +585,7 @@ function showCafe(id) {
   $('joinLink').textContent = `${here}join.html?c=${encodeURIComponent(current.id)}`;
   $('stampLink').href = `${here}stamp.html?cafe=${encodeURIComponent(current.id)}`;
   document.querySelector('[data-panel=staff] .staffSlot').innerHTML = '';
-  ['tCustomers', 'tCollecting', 'tStamps', 'tRewards'].forEach((k) => { $(k).textContent = '–'; });
+  ['tCustomers', 'tCollecting', 'tStamps', 'tRewards', 'tSaved'].forEach((k) => { $(k).textContent = '–'; });
   tab('overview');
   loadCards();
 }
@@ -559,6 +599,7 @@ function openDesign() {
   const preview = () => renderPass(panel.querySelector('.preview'), designDraft);
   bindBasics(panel.querySelector('.basics'), designDraft, preview);
   bindLook(panel.querySelector('.look'), designDraft, preview);
+  bindSaving(panel.querySelector('.saving'), designDraft);
   preview();
 }
 $('saveDesign').addEventListener('click', async (e) => {

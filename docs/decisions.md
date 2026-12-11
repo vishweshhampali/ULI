@@ -231,3 +231,9 @@ Cloudflare Workers + D1 for the live backend.
 - A reward is never stamped. Stamping n items on a card with `room` empty slots: if n <= room, just stamp. Otherwise the card is filled, one item is the free reward, and the other n - room - 1 start the next card (same pass, new card ID). A full card scanned again: the first item is the reward. More than one reward's worth in one go is refused (`too_many`).
 - Done atomically by `completeAndCarry` (one D1 batch: fill+redeem the old row guarded by its count, insert the next row only if that just happened).
 - Full cards show "Reward ready!" and a "Card complete!" text module on the pass (silent PATCH, no notification). The staff screen shows a big pop-up: "Card complete! Give the reward now, or keep it for their next visit", or "Give the reward now: one item in this order is free, N stamps moved to the new card".
+
+## Saved rewards (2026-12-11)
+- A full card's reward can be saved for a later visit; a new card starts on the same pass. Each café sets how many a card may hold (0 = off, up to 3; default 3) and how long each lasts (7 to 90 days; default 30). Limits enforced on the server (`bad_save`, `save_full`).
+- Table `saved_rewards` (migration 0004): cafe, pass, the completed card, saved_at, expires_at, used_at. No customer data. Deleted with the pass (removecard) or the café (closecafe).
+- Staff flow: after a scan the stamp page calls `cardinfo` (count, saved rewards, canSave). If an order has more items than space and saving is allowed, staff choose "Free item now" or "Save the reward" (`stamp` with `reward: 'save'`: every item stamped, extra carried). A card filled exactly offers "Give reward now" / "Save for later" (`savereward`). `usereward` gives the saved reward that runs out first.
+- The pass shows "Saved rewards: N", the reward and the date the first one runs out (silent update). Dashboard total "rewards saved"; spreadsheet shows Yes / Saved / Saved, expired.

@@ -74,7 +74,7 @@ export function slugify(name) {
  * one of them is the reward (a reward is never stamped) and the rest start the next card (carry).
  * A full card scanned again: the first item is the reward.
  */
-export function decideStamp(card, cafeId, target, nowMs, minIntervalMs, n = 1) {
+export function decideStamp(card, cafeId, target, nowMs, minIntervalMs, n = 1, save = false) {
   if (!card) return { ok: false, error: 'not_found' };
   if (card.cafeId !== cafeId) return { ok: false, error: 'wrong_cafe' };
   if (card.redeemed) return { ok: false, error: 'redeemed' };
@@ -82,7 +82,8 @@ export function decideStamp(card, cafeId, target, nowMs, minIntervalMs, n = 1) {
   if (card.count > 0 && card.lastStampAt && nowMs - card.lastStampAt < minIntervalMs) return { ok: false, error: 'too_soon' };
   const room = Math.max(0, target - card.count);
   if (n <= room) return { ok: true, count: card.count + n, reward: false, carry: 0 };
-  const carry = n - room - 1;
+  // Saving the reward for later: every item in this order is paid for, so every item is stamped.
+  const carry = save ? n - room : n - room - 1;
   if (carry >= target) return { ok: false, error: 'too_many' };
   return { ok: true, count: target, reward: true, carry };
 }
@@ -119,6 +120,9 @@ export async function handleRequest(body, deps) {
     case 'join': return join(body, d);
     case 'stamp': return stamp(body, d);
     case 'redeem': return redeem(body, d);
+    case 'cardinfo': return cardInfo(body, d);
+    case 'savereward': return saveReward(body, d);
+    case 'usereward': return useReward(body, d);
     case 'signup': return signup(body, d);
     case 'mycafes': return myCafes(body, d);
     case 'updatecafe': return updateCafe(body, d);
@@ -219,6 +223,72 @@ async function once(body, cafe, deps, work) {
 }
 
 const MAX_STAMPS_AT_ONCE = 10;
+const DAY_MS = 24 * 3600 * 1000;
+// Saved rewards: each café picks within these limits.
+export const SAVE_LIMITS = { maxSaved: 3, minDays: 7, maxDays: 90 };
+const canSave = (cafe, saved) => cafe.saveMax > 0 && saved.length < cafe.saveMax;
+/** What the staff screen needs about a pass's saved rewards: their expiry times, and whether one more may be saved. */
+const passInfo = (saved, cafe) => ({ saved: saved.map((s) => s.expiresAt), canSave: canSave(cafe, saved), saveDays: cafe.saveDays });
+
+/** Staff scanned a card: its count and saved rewards, before choosing what to do. Changes nothing. */
+async function cardInfo(body, deps) {
+  const cafe = await authCafe(body, deps);
+  if (!cafe) return { ok: false, error: 'unauthorised' };
+  const parsed = parseCardInput(body.card);
+  if (!parsed) return { ok: false, error: 'bad_code' };
+  const found = await findCard(parsed, cafe, deps.store);
+  if (found.error) return { ok: false, error: found.error };
+  const card = found.card;
+  if (!card) return { ok: false, error: 'not_found' };
+  if (card.cafeId !== cafe.id) return { ok: false, error: 'wrong_cafe' };
+  if (card.redeemed) return { ok: false, error: 'redeemed' };
+  const saved = await deps.store.savedOfPass(card.passId, deps.now());
+  return { ok: true, card: cardView(card, cafe), reward: branded(cafe, deps).reward, ...passInfo(saved, cafe) };
+}
+
+/** A full card: keep its reward for a later visit and start the next card. */
+async function saveReward(body, deps) {
+  const cafe = await authCafe(body, deps);
+  if (!cafe) return { ok: false, error: 'unauthorised' };
+  const parsed = parseCardInput(body.card);
+  if (!parsed) return { ok: false, error: 'bad_code' };
+  return once(body, cafe, deps, async () => {
+    const found = await findCard(parsed, cafe, deps.store);
+    if (found.error) return { ok: false, error: found.error };
+    const old = found.card;
+    const d = decideRedeem(old, cafe.id, cafe.target);
+    if (!d.ok) return d;
+    const now = deps.now();
+    if (!canSave(cafe, await deps.store.savedOfPass(old.passId, now))) return { ok: false, error: 'save_full' };
+    const save = { expiresAt: now + cafe.saveDays * DAY_MS };
+    const fresh = { cardId: deps.newId(), cafeId: cafe.id, passId: old.passId, count: 0, redeemed: false, lastStampAt: now };
+    if (!(await deps.store.completeAndCarry(old, fresh, cafe.target, now, save))) return { ok: false, error: 'redeemed' };
+    const saved = await deps.store.savedOfPass(old.passId, now);
+    const synced = await walletCall(deps, 'markRedeemed', () => deps.wallet.markRedeemed({ ...old, redeemed: true }, { ...fresh, saved }, branded(cafe, deps)));
+    return { ok: true, card: cardView(fresh, cafe), rewardSaved: true, savedUntil: save.expiresAt, reward: branded(cafe, deps).reward, ...passInfo(saved, cafe), walletSynced: synced };
+  });
+}
+
+/** Give one saved reward (the one that expires first). */
+async function useReward(body, deps) {
+  const cafe = await authCafe(body, deps);
+  if (!cafe) return { ok: false, error: 'unauthorised' };
+  const parsed = parseCardInput(body.card);
+  if (!parsed) return { ok: false, error: 'bad_code' };
+  return once(body, cafe, deps, async () => {
+    const found = await findCard(parsed, cafe, deps.store);
+    if (found.error) return { ok: false, error: found.error };
+    const card = found.card;
+    if (!card) return { ok: false, error: 'not_found' };
+    if (card.cafeId !== cafe.id) return { ok: false, error: 'wrong_cafe' };
+    if (card.redeemed) return { ok: false, error: 'redeemed' };
+    const now = deps.now();
+    if (!(await deps.store.useSaved(card.passId, now))) return { ok: false, error: 'no_saved' };
+    const saved = await deps.store.savedOfPass(card.passId, now);
+    const synced = await walletCall(deps, 'updateCount', () => deps.wallet.updateCount({ ...card, saved }, branded(cafe, deps)));
+    return { ok: true, card: cardView(card, cafe), rewardUsed: true, reward: branded(cafe, deps).reward, ...passInfo(saved, cafe), walletSynced: synced };
+  });
+}
 
 async function stamp(body, deps) {
   const cafe = await authCafe(body, deps);
@@ -227,6 +297,7 @@ async function stamp(body, deps) {
   if (!parsed) return { ok: false, error: 'bad_code' };
   const n = body.stamps === undefined ? 1 : body.stamps;
   if (!Number.isInteger(n) || n < 1 || n > MAX_STAMPS_AT_ONCE) return { ok: false, error: 'bad_stamps' };
+  const saveMode = body.reward === 'save';
 
   return once(body, cafe, deps, async () => {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -234,21 +305,30 @@ async function stamp(body, deps) {
       if (found.error) return { ok: false, error: found.error };
       const card = found.card;
       const now = deps.now();
-      const d = decideStamp(card, cafe.id, cafe.target, now, deps.config.minStampIntervalMs, n);
+      const d = decideStamp(card, cafe.id, cafe.target, now, deps.config.minStampIntervalMs, n, saveMode);
       if (!d.ok) return d;
       const added = d.count - card.count;
+      const reward = branded(cafe, deps).reward;
       if (d.reward) {
-        // Fill the card, give the reward and start the next card with the carried stamps, all at once.
+        // Fill the card, then give the reward (or save it) and start the next card with the carried stamps, all at once.
+        if (saveMode && !canSave(cafe, await deps.store.savedOfPass(card.passId, now))) return { ok: false, error: 'save_full' };
+        const save = saveMode ? { expiresAt: now + cafe.saveDays * DAY_MS } : null;
         const full = { ...card, count: d.count, redeemed: true, lastStampAt: now };
         const fresh = { cardId: deps.newId(), cafeId: cafe.id, passId: card.passId, count: d.carry, redeemed: false, lastStampAt: now };
-        if (!(await deps.store.completeAndCarry(card, fresh, cafe.target, now))) continue;
-        const synced = await walletCall(deps, 'markRedeemed', () => deps.wallet.markRedeemed(full, fresh, branded(cafe, deps)));
-        return { ok: true, card: cardView(fresh, cafe), added, rewardGiven: true, reward: cafe.reward || '', carried: d.carry, walletSynced: synced };
+        if (!(await deps.store.completeAndCarry(card, fresh, cafe.target, now, save))) continue;
+        const saved = await deps.store.savedOfPass(card.passId, now);
+        const synced = await walletCall(deps, 'markRedeemed', () => deps.wallet.markRedeemed(full, { ...fresh, saved }, branded(cafe, deps)));
+        return {
+          ok: true, card: cardView(fresh, cafe), added, carried: d.carry, reward,
+          ...(save ? { rewardSaved: true, savedUntil: save.expiresAt } : { rewardGiven: true }),
+          ...passInfo(saved, cafe), walletSynced: synced,
+        };
       }
       if (!(await deps.store.stampIf(card, d.count, now))) continue; // changed under us: read again
       const updated = { ...card, count: d.count, lastStampAt: now };
-      const synced = await walletCall(deps, 'updateCount', () => deps.wallet.updateCount(updated, branded(cafe, deps)));
-      return { ok: true, card: cardView(updated, cafe), added, ...(updated.count >= cafe.target ? { reward: cafe.reward || '' } : {}), walletSynced: synced };
+      const saved = await deps.store.savedOfPass(card.passId, now);
+      const synced = await walletCall(deps, 'updateCount', () => deps.wallet.updateCount({ ...updated, saved }, branded(cafe, deps)));
+      return { ok: true, card: cardView(updated, cafe), added, reward, ...passInfo(saved, cafe), walletSynced: synced };
     }
     return { ok: false, error: 'in_progress' };
   });
@@ -269,8 +349,9 @@ async function redeem(body, deps) {
     // Same wallet pass, new card ID and barcode: an old screenshot is refused from now on.
     const fresh = { cardId: deps.newId(), cafeId: cafe.id, passId: old.passId, count: 0, redeemed: false, lastStampAt: deps.now() };
     if (!(await deps.store.redeemSwap(old, fresh, cafe.target))) return { ok: false, error: 'redeemed' };
-    const synced = await walletCall(deps, 'markRedeemed', () => deps.wallet.markRedeemed({ ...old, redeemed: true }, fresh, branded(cafe, deps)));
-    return { ok: true, card: cardView(fresh, cafe), walletSynced: synced };
+    const saved = await deps.store.savedOfPass(old.passId, deps.now());
+    const synced = await walletCall(deps, 'markRedeemed', () => deps.wallet.markRedeemed({ ...old, redeemed: true }, { ...fresh, saved }, branded(cafe, deps)));
+    return { ok: true, card: cardView(fresh, cafe), ...passInfo(saved, cafe), walletSynced: synced };
   });
 }
 
@@ -323,7 +404,10 @@ const branded = (cafe, deps) => ({
   logoUrl: logoUrlOf(cafe, deps),
 });
 
-const publicView = (c) => ({ id: c.id, name: c.name, target: c.target, reward: c.reward, color: c.color, logoUrl: c.logoUrl });
+const publicView = (c) => ({
+  id: c.id, name: c.name, target: c.target, reward: c.reward, color: c.color, logoUrl: c.logoUrl,
+  saveMax: c.saveMax ?? 3, saveDays: c.saveDays ?? 30,
+});
 const ownerView = (c, deps) => publicView(branded(c, deps));
 
 function cleanReward(r) {
@@ -353,6 +437,16 @@ function brandingOf(body) {
   if (body.reward !== undefined) { f.reward = cleanReward(body.reward); if (!f.reward) return { error: 'bad_reward' }; }
   if (body.color !== undefined) { f.color = cleanColor(body.color); if (!f.color) return { error: 'bad_color' }; }
   if (body.logo !== undefined && body.logo !== null) { f.logo = decodeLogo(body.logo); if (!f.logo) return { error: 'bad_logo' }; }
+  if (body.saveMax !== undefined) {
+    const n = Number(body.saveMax);
+    if (!Number.isInteger(n) || n < 0 || n > SAVE_LIMITS.maxSaved) return { error: 'bad_save' };
+    f.saveMax = n;
+  }
+  if (body.saveDays !== undefined) {
+    const n = Number(body.saveDays);
+    if (!Number.isInteger(n) || n < SAVE_LIMITS.minDays || n > SAVE_LIMITS.maxDays) return { error: 'bad_save' };
+    f.saveDays = n;
+  }
   return { fields: f };
 }
 
@@ -396,9 +490,13 @@ async function signup(body, deps) {
   const cafe = {
     id, name, target, secretHash: await deps.sha256Hex(secret), ownerEmail: email, createdAt: now,
     reward: brand.fields.reward ?? null, color: brand.fields.color ?? null, logoVersion: 0,
+    saveMax: brand.fields.saveMax ?? 3, saveDays: brand.fields.saveDays ?? 30,
   };
   // Saved first so the logo link works when Google Wallet fetches it for the pass design.
   await deps.store.insertCafe(cafe);
+  if (brand.fields.saveMax !== undefined || brand.fields.saveDays !== undefined) {
+    await deps.store.updateCafe(id, { saveMax: cafe.saveMax, saveDays: cafe.saveDays });
+  }
   if (brand.fields.logo) cafe.logoVersion = await deps.store.setLogo(id, brand.fields.logo);
   const ok = await walletCall(deps, 'setupCafe', () => deps.wallet.setupCafe(branded(cafe, deps)));
   if (!ok) {
@@ -434,6 +532,19 @@ async function cafeCards(body, deps) {
   if (error) return { ok: false, error };
   const cards = await deps.store.cardsOfCafe(cafe.id);
   const customers = new Set(cards.map((c) => c.passId));
+  const savedBy = new Map((await deps.store.savedOfCafe(cafe.id)).map((s) => [s.cardId, s]));
+  const now = deps.now();
+  // A completed card's reward: given (now, or later from saved), saved (waiting), or expired unused.
+  const rewardOf = (c) => {
+    if (!c.redeemed) return '';
+    const s = savedBy.get(c.cardId);
+    if (!s || s.usedAt) return 'given';
+    return s.expiresAt > now ? 'saved' : 'expired';
+  };
+  const list = cards.map((c) => ({
+    code: formatShortCode(c.cardId), customer: c.passId.slice(0, 6), count: c.count, redeemed: c.redeemed,
+    reward: rewardOf(c), lastStampAt: c.lastStampAt,
+  }));
   return {
     ok: true,
     cafe: ownerView(cafe, deps),
@@ -441,11 +552,10 @@ async function cafeCards(body, deps) {
       customers: customers.size,
       collecting: cards.filter((c) => !c.redeemed).length,
       stamps: cards.reduce((n, c) => n + c.count, 0),
-      rewards: cards.filter((c) => c.redeemed).length,
+      rewards: list.filter((c) => c.reward === 'given').length,
+      saved: list.filter((c) => c.reward === 'saved').length,
     },
-    cards: cards.map((c) => ({
-      code: formatShortCode(c.cardId), customer: c.passId.slice(0, 6), count: c.count, redeemed: c.redeemed, lastStampAt: c.lastStampAt,
-    })),
+    cards: list,
   };
 }
 
