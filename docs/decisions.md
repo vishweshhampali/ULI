@@ -226,3 +226,8 @@ Cloudflare Workers + D1 for the live backend.
 
 ## Owner can stamp from the dashboard (2026-12-11)
 - Dashboard has a "Stamp a card" button -> stamp.html?cafe=ID. With no staff link for that café on the device, the stamp page uses the owner's sign-in session instead. The server's `authCafe` accepts either the staff secret or a valid session whose email owns the café (a bare Google ID token is not accepted). A staff link saved for the same café still takes priority.
+
+## Card complete, reward in the order, carry-over (2026-12-11)
+- A reward is never stamped. Stamping n items on a card with `room` empty slots: if n <= room, just stamp. Otherwise the card is filled, one item is the free reward, and the other n - room - 1 start the next card (same pass, new card ID). A full card scanned again: the first item is the reward. More than one reward's worth in one go is refused (`too_many`).
+- Done atomically by `completeAndCarry` (one D1 batch: fill+redeem the old row guarded by its count, insert the next row only if that just happened).
+- Full cards show "Reward ready!" and a "Card complete!" text module on the pass (silent PATCH, no notification). The staff screen shows a big pop-up: "Card complete! Give the reward now, or keep it for their next visit", or "Give the reward now: one item in this order is free, N stamps moved to the new card".

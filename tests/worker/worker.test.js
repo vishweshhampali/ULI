@@ -311,7 +311,7 @@ describe('stamp', () => {
     expect(await cafe.staff(cardId, 'reqTwoStamps0000', 2)).toMatchObject({ ok: true, added: 2, card: { count: 2, full: false } });
     expect(await cafe.staff(cardId, 'reqTwoStamps0000', 2)).toMatchObject({ ok: true, added: 2, card: { count: 2 } }); // same request: same answer
     s.tick(61_000);
-    expect(await cafe.staff(cardId, undefined, 10)).toMatchObject({ ok: true, added: 7, card: { count: 9, full: true } });
+    expect(await cafe.staff(cardId, undefined, 7)).toMatchObject({ ok: true, added: 7, reward: '', card: { count: 9, full: true } });
     for (const bad of [0, 11, 1.5, 'x']) {
       expect(await cafe.staff(cardId, undefined, bad)).toEqual({ ok: false, error: 'bad_stamps' });
     }
@@ -319,8 +319,13 @@ describe('stamp', () => {
 
   it('decideStamp: several stamps at once, never past the target; the 1-minute guard still applies', () => {
     const base = { cardId: 'X', cafeId: 'cafe-a', count: 2, redeemed: false, lastStampAt: 0 };
-    expect(decideStamp(base, 'cafe-a', 9, 61_000, 60_000, 2)).toEqual({ ok: true, count: 4 });
-    expect(decideStamp({ ...base, count: 8 }, 'cafe-a', 9, 61_000, 60_000, 3)).toEqual({ ok: true, count: 9 });
+    expect(decideStamp(base, 'cafe-a', 9, 61_000, 60_000, 2)).toEqual({ ok: true, count: 4, reward: false, carry: 0 });
+    expect(decideStamp({ ...base, count: 8 }, 'cafe-a', 9, 61_000, 60_000, 1)).toEqual({ ok: true, count: 9, reward: false, carry: 0 });
+    // 8 of 9 and 4 items: 1 stamp fills the card, 1 item is the reward, 2 go on the next card.
+    expect(decideStamp({ ...base, count: 8 }, 'cafe-a', 9, 61_000, 60_000, 4)).toEqual({ ok: true, count: 9, reward: true, carry: 2 });
+    // A full card scanned again: the first item is the reward.
+    expect(decideStamp({ ...base, count: 9 }, 'cafe-a', 9, 61_000, 60_000, 1)).toEqual({ ok: true, count: 9, reward: true, carry: 0 });
+    expect(decideStamp({ ...base, count: 0 }, 'cafe-a', 3, 61_000, 60_000, 10)).toEqual({ ok: false, error: 'too_many' });
     expect(decideStamp({ ...base, lastStampAt: 1000 }, 'cafe-a', 9, 30_000, 60_000, 2)).toEqual({ ok: false, error: 'too_soon' });
   });
 
@@ -338,9 +343,28 @@ describe('stamp', () => {
     expect(await cafe.staff('hello!')).toEqual({ ok: false, error: 'bad_code' });
   });
 
-  it('stops at the target', async () => {
-    for (let i = 0; i < 9; i++) { await cafe.staff(cardId); s.tick(61_000); }
-    expect(await cafe.staff(cardId)).toMatchObject({ ok: false, error: 'full', card: { count: 9, full: true } });
+  it('a full card says so; the next scan gives the reward and starts a new card', async () => {
+    for (let i = 0; i < 8; i++) { await cafe.staff(cardId); s.tick(61_000); }
+    expect(await cafe.staff(cardId)).toMatchObject({ ok: true, card: { count: 9, full: true } });
+    s.tick(61_000);
+    const r = await cafe.staff(cardId);
+    expect(r).toMatchObject({ ok: true, rewardGiven: true, added: 0, carried: 0, card: { count: 0, full: false } });
+    expect(rows(s, 'SELECT count, redeemed FROM cards ORDER BY rowid')).toEqual([{ count: 9, redeemed: 1 }, { count: 0, redeemed: 0 }]);
+    expect(s.wallet.calls.at(-1)[0]).toBe('markRedeemed');
+  });
+
+  it('8 of 9 and 4 items: card completed, one item free, 2 stamps carried to the new card on the same pass', async () => {
+    for (let i = 0; i < 8; i++) { await cafe.staff(cardId); s.tick(61_000); }
+    const r = await cafe.staff(cardId, 'reqFourItems0000', 4);
+    expect(r).toMatchObject({ ok: true, rewardGiven: true, added: 1, carried: 2, card: { count: 2, target: 9 } });
+    expect(await cafe.staff(cardId, 'reqFourItems0000', 4)).toEqual(r); // a retry gives the same answer, nothing more
+    const cards = rows(s, 'SELECT card_id, pass_id, count, redeemed FROM cards ORDER BY rowid');
+    expect(cards.map((c) => [c.count, c.redeemed])).toEqual([[9, 1], [2, 0]]);
+    expect(cards[0].pass_id).toBe(cards[1].pass_id);
+    expect(r.card.shortCode).toBe(formatShortCode(cards[1].card_id));
+    // The old card (and an old screenshot of it) is done.
+    s.tick(61_000);
+    expect(await cafe.staff(cardId)).toEqual({ ok: false, error: 'redeemed' });
   });
 
   it('keeps the stamp when Wallet fails, and alerts once', async () => {
@@ -534,6 +558,13 @@ describe('GoogleWalletProvider', () => {
       loyaltyPoints: { label: 'Stamps', balance: { string: '2 / 3' } },
       secondaryLoyaltyPoints: { label: 'Reward', balance: { string: 'Free coffee' } },
       heroImage: { sourceUri: { uri: 'https://p/assets/grid/3-2.png' }, contentDescription: { defaultValue: { language: 'en', value: '2 of 3 stamps' } } },
+      textModulesData: [],
+    });
+    // A full card says so on the pass.
+    await w.updateCount({ ...card, count: 3 }, cafe);
+    expect(sent.at(-1).body).toMatchObject({
+      secondaryLoyaltyPoints: { label: 'Reward ready!', balance: { string: 'Free coffee' } },
+      textModulesData: [{ id: 'status', header: 'Card complete!', body: 'Show this card at the counter to collect your reward: Free coffee.' }],
     });
     expect(sent.filter((x) => x.url.includes('oauth2'))).toHaveLength(1); // token reused
   });

@@ -45,10 +45,15 @@
 
 <section id="result" class="hidden">
   <div id="resultMsg" class="msg"></div>
+  <div id="rewardPop" class="pop hidden" role="alert">
+    <div class="pop-title"></div>
+    <p class="pop-body"></p>
+  </div>
   <div id="resultCount" class="count"></div>
+  <p id="countNote" class="muted hidden" style="text-align:center;margin-top:-.4rem">on the new card</p>
   <button id="retry" class="big hidden">Try again</button>
   <p id="retryNote" class="muted hidden">Safe to tap: the same request is sent again, so the card is never stamped twice.</p>
-  <button id="doRedeem" class="big hidden">Give reward and reset card</button>
+  <button id="doRedeem" class="big hidden">Give reward now</button>
   <button id="next" class="secondary">Next customer</button>
 </section>
 
@@ -85,6 +90,7 @@ const ERRORS = {
   redeemed: 'This card was already redeemed. Ask the customer to open their pass again: it now shows a new code.',
   too_soon: 'This card was stamped less than a minute ago, so no stamp was added. For several items, use + before confirming.',
   bad_stamps: 'Choose between 1 and 10 stamps.',
+  too_many: "That's more than one reward's worth. Add the stamps in two goes.",
   ambiguous: 'That code matches more than one card. Please scan the QR instead.',
   bad_code: "That doesn't look like a card code.",
   not_full: 'The card is not full yet.',
@@ -183,6 +189,7 @@ function showResult(res, okText) {
     box.textContent = res.error === 'full' ? 'Card is full. Give the reward?' : (ERRORS[res.error] || 'Something went wrong. Try again.');
   }
   if (res.card && res.card.full) $('doRedeem').classList.remove('hidden');
+  showReward(res);
   showOnly('result');
 }
 
@@ -205,14 +212,33 @@ $('manual').addEventListener('submit', (e) => {
   askConfirm(code);
 });
 
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const OK_TEXT = {
   stamp: (res) => {
+    if (res.rewardGiven) return res.added ? `${plural(res.added, 'stamp')} added. Card complete.` : 'Card complete.';
     const n = res.added || 1;
-    const added = n === 1 ? 'Stamped.' : `${n} stamps added.`;
-    return res.card?.full ? `${added} Card is now full!` : added;
+    return n === 1 ? 'Stamped.' : `${n} stamps added.`;
   },
-  redeem: () => 'Reward given. The card is reset to 0.',
+  redeem: () => 'Reward given. A new card has started.',
 };
+
+// The big "card complete" message: give the reward now (it was part of this order), or offer it.
+function showReward(res) {
+  const pop = $('rewardPop');
+  const what = res.reward ? ` (${res.reward})` : '';
+  let title = '', body = '';
+  if (res.ok && res.rewardGiven) {
+    title = `Give the reward now${what}`;
+    body = `One item in this order is free.${res.carried ? ` ${plural(res.carried, 'stamp')} moved to the new card.` : ''}`;
+  } else if (res.ok && res.card?.full) {
+    title = 'Card complete!';
+    body = `Give the reward now${what}, or keep it for their next visit: it's given at the next scan.`;
+  }
+  pop.classList.toggle('hidden', !title);
+  pop.querySelector('.pop-title').textContent = title;
+  pop.querySelector('.pop-body').textContent = body;
+  $('countNote').classList.toggle('hidden', !(res.ok && res.rewardGiven));
+}
 
 async function run(body) {
   pending = body;

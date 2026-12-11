@@ -111,23 +111,42 @@ test.describe('stamp page', () => {
     expect(requests).toHaveLength(1);
   });
 
-  test('full card: offers redeem, redeem resets to 0', async ({ page }) => {
+  test('card complete: pop-up offers the reward now; giving it starts a new card', async ({ page }) => {
     const requests = await mockApi(page, (b) => (b.action === 'stamp'
-      ? { ok: true, card: card(9) }
+      ? { ok: true, added: 1, reward: 'Free coffee', card: card(9) }
       : { ok: true, card: { shortCode: 'ZZZZ-0000', count: 0, target: 9, full: false } }));
     await page.goto('/stamp.html#c=cafe-a&k=S');
     await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
     await page.getByRole('button', { name: 'Use code' }).click();
     await page.getByRole('button', { name: 'Confirm stamp' }).click();
-    await expect(page.locator('#resultMsg')).toHaveText('Stamped. Card is now full!');
+    await expect(page.locator('#resultMsg')).toHaveText('Stamped.');
+    await expect(page.locator('#rewardPop')).toContainText('Card complete!');
+    await expect(page.locator('#rewardPop')).toContainText('Give the reward now (Free coffee), or keep it for their next visit');
 
-    await page.getByRole('button', { name: 'Give reward and reset card' }).click();
-    await expect(page.locator('#resultMsg')).toHaveText('Reward given. The card is reset to 0.');
+    await page.getByRole('button', { name: 'Give reward now' }).click();
+    await expect(page.locator('#resultMsg')).toHaveText('Reward given. A new card has started.');
     await expect(page.locator('#resultCount')).toHaveText('0/9');
-    await expect(page.getByRole('button', { name: 'Give reward and reset card' })).toBeHidden();
+    await expect(page.locator('#rewardPop')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Give reward now' })).toBeHidden();
     expect(requests.map((r) => r.action)).toEqual(['stamp', 'redeem']);
     expect(requests[1].card).toBe(CARD);
     expect(requests[1].req).not.toBe(requests[0].req);
+  });
+
+  test('more items than space: the pop-up says one item is free and how many stamps moved to the new card', async ({ page }) => {
+    await mockApi(page, () => ({ ok: true, added: 1, rewardGiven: true, reward: 'Free coffee', carried: 2,
+      card: { shortCode: 'NEWC-0001', count: 2, target: 9, full: false } }));
+    await page.goto('/stamp.html#c=cafe-a&k=S');
+    await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
+    await page.getByRole('button', { name: 'Use code' }).click();
+    for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'One stamp more' }).click();
+    await page.getByRole('button', { name: 'Confirm 4 stamps' }).click();
+    await expect(page.locator('#resultMsg')).toHaveText('1 stamp added. Card complete.');
+    await expect(page.locator('#rewardPop .pop-title')).toHaveText('Give the reward now (Free coffee)');
+    await expect(page.locator('#rewardPop .pop-body')).toHaveText('One item in this order is free. 2 stamps moved to the new card.');
+    await expect(page.locator('#resultCount')).toHaveText('2/9');
+    await expect(page.locator('#countNote')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Give reward now' })).toBeHidden(); // already given
   });
 
   for (const [error, text] of [

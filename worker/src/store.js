@@ -77,6 +77,23 @@ export function D1Store(db) {
       'UPDATE cards SET count = ?, last_stamp_at = ? WHERE card_id = ? AND count = ? AND redeemed = 0',
       newCount, now, card.cardId, card.count)).meta.changes === 1,
 
+    /**
+     * Fills the card (from its current count), marks it redeemed and adds the next card with the
+     * carried stamps, all or nothing. Returns true if it did. Refused if the card changed meanwhile.
+     */
+    completeAndCarry: async (old, fresh, target, now) => {
+      const [, ins] = await db.batch([
+        db.prepare('UPDATE cards SET count = ?, last_stamp_at = ?, redeemed = 1 WHERE card_id = ? AND count = ? AND redeemed = 0')
+          .bind(target, now, old.cardId, old.count),
+        // Only if the update above just happened: the old card is redeemed at `now` and its pass has no active card.
+        db.prepare(`INSERT INTO cards (card_id, cafe_id, pass_id, count, redeemed, last_stamp_at)
+                    SELECT ?, cafe_id, pass_id, ?, 0, ? FROM cards c WHERE card_id = ? AND redeemed = 1 AND last_stamp_at = ?
+                      AND NOT EXISTS (SELECT 1 FROM cards a WHERE a.pass_id = c.pass_id AND a.redeemed = 0)`)
+          .bind(fresh.cardId, fresh.count, fresh.lastStampAt, old.cardId, now),
+      ]);
+      return ins.meta.changes === 1;
+    },
+
     /** Marks a full card redeemed and adds the fresh card, all or nothing. Returns true if it did. */
     redeemSwap: async (old, fresh, target) => {
       const [ins] = await db.batch([

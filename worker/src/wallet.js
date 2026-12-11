@@ -69,6 +69,14 @@ export function GoogleWalletProvider(config) {
   const points = (card, cafe) => ({ label: 'Stamps', balance: { string: `${card.count} / ${cafe.target}` } });
   // The reward, next to the stamp count on the front of the pass.
   const reward = (cafe) => (cafe.reward ? { label: 'Reward', balance: { string: cafe.reward } } : undefined);
+  // A full card says so on the pass itself (a silent update: no notification).
+  const isFull = (card, cafe) => card.count >= cafe.target && !card.redeemed;
+  const status = (card, cafe) => (isFull(card, cafe)
+    ? [{ id: 'status', header: 'Card complete!', body: `Show this card at the counter to collect your reward${cafe.reward ? `: ${cafe.reward}` : ''}.` }]
+    : []);
+  const rewardLine = (card, cafe) => (isFull(card, cafe)
+    ? { label: 'Reward ready!', balance: { string: cafe.reward || 'Show at the counter' } }
+    : reward(cafe));
   const barcode = (card) => ({ type: 'QR_CODE', value: card.cardId, alternateText: formatShortCode(card.cardId) });
   // Stamp-grid picture for this count (scripts/grid.mjs, served by GitHub Pages).
   const grid = (card, cafe) => {
@@ -122,16 +130,18 @@ export function GoogleWalletProvider(config) {
     async updateCount(card, cafe) {
       must(await call('PATCH', `/loyaltyObject/${encodeURIComponent(objectId(card))}`, {
         loyaltyPoints: points(card, cafe),
-        secondaryLoyaltyPoints: reward(cafe),
+        secondaryLoyaltyPoints: rewardLine(card, cafe),
         heroImage: grid(card, cafe),
+        textModulesData: status(card, cafe),
       }), 'updateCount');
     },
 
     async markRedeemed(oldCard, newCard, cafe) {
       must(await call('PATCH', `/loyaltyObject/${encodeURIComponent(objectId(newCard))}`, {
         loyaltyPoints: points(newCard, cafe),
-        secondaryLoyaltyPoints: reward(cafe),
+        secondaryLoyaltyPoints: rewardLine(newCard, cafe),
         heroImage: grid(newCard, cafe),
+        textModulesData: status(newCard, cafe),
         barcode: barcode(newCard),
       }), 'markRedeemed');
     },

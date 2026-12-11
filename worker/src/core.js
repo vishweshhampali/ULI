@@ -69,15 +69,22 @@ export function slugify(name) {
   return s.length >= 2 ? s : 'cafe';
 }
 
-/** n stamps for one purchase (several items); the count never goes past the target. */
+/**
+ * n items bought in one go. Items fill the card first. If there are more items than empty slots,
+ * one of them is the reward (a reward is never stamped) and the rest start the next card (carry).
+ * A full card scanned again: the first item is the reward.
+ */
 export function decideStamp(card, cafeId, target, nowMs, minIntervalMs, n = 1) {
   if (!card) return { ok: false, error: 'not_found' };
   if (card.cafeId !== cafeId) return { ok: false, error: 'wrong_cafe' };
   if (card.redeemed) return { ok: false, error: 'redeemed' };
-  if (card.count >= target) return { ok: false, error: 'full' };
   // last_stamp_at is also set when a card is created, so the guard applies only once stamped.
   if (card.count > 0 && card.lastStampAt && nowMs - card.lastStampAt < minIntervalMs) return { ok: false, error: 'too_soon' };
-  return { ok: true, count: Math.min(card.count + n, target) };
+  const room = Math.max(0, target - card.count);
+  if (n <= room) return { ok: true, count: card.count + n, reward: false, carry: 0 };
+  const carry = n - room - 1;
+  if (carry >= target) return { ok: false, error: 'too_many' };
+  return { ok: true, count: target, reward: true, carry };
 }
 
 export function decideRedeem(card, cafeId, target) {
@@ -228,11 +235,20 @@ async function stamp(body, deps) {
       const card = found.card;
       const now = deps.now();
       const d = decideStamp(card, cafe.id, cafe.target, now, deps.config.minStampIntervalMs, n);
-      if (!d.ok) return d.error === 'full' ? { ok: false, error: 'full', card: cardView(card, cafe) } : d;
+      if (!d.ok) return d;
+      const added = d.count - card.count;
+      if (d.reward) {
+        // Fill the card, give the reward and start the next card with the carried stamps, all at once.
+        const full = { ...card, count: d.count, redeemed: true, lastStampAt: now };
+        const fresh = { cardId: deps.newId(), cafeId: cafe.id, passId: card.passId, count: d.carry, redeemed: false, lastStampAt: now };
+        if (!(await deps.store.completeAndCarry(card, fresh, cafe.target, now))) continue;
+        const synced = await walletCall(deps, 'markRedeemed', () => deps.wallet.markRedeemed(full, fresh, branded(cafe, deps)));
+        return { ok: true, card: cardView(fresh, cafe), added, rewardGiven: true, reward: cafe.reward || '', carried: d.carry, walletSynced: synced };
+      }
       if (!(await deps.store.stampIf(card, d.count, now))) continue; // changed under us: read again
       const updated = { ...card, count: d.count, lastStampAt: now };
       const synced = await walletCall(deps, 'updateCount', () => deps.wallet.updateCount(updated, branded(cafe, deps)));
-      return { ok: true, card: cardView(updated, cafe), added: d.count - card.count, walletSynced: synced };
+      return { ok: true, card: cardView(updated, cafe), added, ...(updated.count >= cafe.target ? { reward: cafe.reward || '' } : {}), walletSynced: synced };
     }
     return { ok: false, error: 'in_progress' };
   });
