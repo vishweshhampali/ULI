@@ -143,6 +143,20 @@ describe('stay signed in (owner sessions)', () => {
     expect((await s.call({ action: 'mycafes', session: r.session })).cafes).toHaveLength(1);
   });
 
+  it('the signed-in owner can stamp and redeem at their own café without the staff link; nobody else can', async () => {
+    const mine = await login();
+    const cafe = await s.call({ action: 'signup', session: mine.session, name: 'Corner Cafe', reward: 'Free coffee', target: 1 });
+    const { cardId } = await s.join(cafe.cafe.id);
+    const asOwner = (action, session) => s.call({ action, cafe: cafe.cafe.id, session, card: cardId });
+    expect(await asOwner('stamp', mine.session)).toMatchObject({ ok: true, card: { count: 1, full: true } });
+    const theirs = await s.call({ action: 'login', idToken: idToken(OTHER), nonce: NONCE });
+    expect(await asOwner('redeem', theirs.session)).toEqual({ ok: false, error: 'unauthorised' });
+    expect(await asOwner('redeem', 'MADEUP' + 'A'.repeat(42))).toEqual({ ok: false, error: 'unauthorised' });
+    // A Google ID token alone is not accepted for stamping: only the session or the staff link.
+    expect(await s.call({ action: 'redeem', cafe: cafe.cafe.id, idToken: idToken(OWNER), nonce: NONCE, card: cardId })).toEqual({ ok: false, error: 'unauthorised' });
+    expect(await asOwner('redeem', mine.session)).toMatchObject({ ok: true, card: { count: 0 } });
+  });
+
   it('a bad Google token gets no session', async () => {
     expect(await s.call({ action: 'login', idToken: 'bad', nonce: NONCE })).toEqual({ ok: false, error: 'signin' });
     expect(rows(s, 'SELECT * FROM sessions')).toHaveLength(0);

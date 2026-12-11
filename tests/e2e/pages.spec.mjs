@@ -82,6 +82,24 @@ test.describe('stamp page', () => {
     await expect(page.getByRole('button', { name: 'Confirm stamp' })).toBeVisible();
   });
 
+  test('the signed-in owner stamps from the dashboard link, using their sign-in instead of a staff link', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('comeagainSession', 'SESSION'));
+    const requests = await mockApi(page, () => ({ ok: true, card: card(1) }));
+    await page.goto('/stamp.html?cafe=cafe-a');
+    await expect(page.getByRole('link', { name: 'Back to dashboard' })).toHaveAttribute('href', 'start.html');
+    await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
+    await page.getByRole('button', { name: 'Use code' }).click();
+    await page.getByRole('button', { name: 'Confirm stamp' }).click();
+    await expect(page.locator('#resultCount')).toHaveText('1/9');
+    expect(requests[0]).toMatchObject({ action: 'stamp', cafe: 'cafe-a', session: 'SESSION', card: CARD });
+    expect(requests[0]).not.toHaveProperty('token');
+  });
+
+  test('owner link without a sign-in on this phone asks for set-up', async ({ page }) => {
+    await page.goto('/stamp.html?cafe=cafe-a');
+    await expect(page.getByText("This phone isn't set up")).toBeVisible();
+  });
+
   test('one tap sends one stamp, even if tapped twice', async ({ page }) => {
     const requests = await mockApi(page, () => ({ ok: true, card: card(1) }));
     await page.goto('/stamp.html#c=cafe-a&k=S');
@@ -389,6 +407,7 @@ test.describe('café owner page', () => {
     await expect(page.locator('#alerts')).toBeEmpty(); // not an admin
     await expect(page.locator('#checklist')).toBeHidden(); // customers and stamps: nothing left to set up
 
+    await expect(page.locator('#stampLink')).toHaveAttribute('href', 'http://localhost:4173/stamp.html?cafe=corner-cafe-ab12c');
     await page.getByRole('tab', { name: 'Design' }).click();
     await page.getByLabel('The reward').fill('Free cake');
     await expect(page.locator('[data-panel=design] .pass')).toContainText('Free cake');

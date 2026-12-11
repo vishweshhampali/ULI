@@ -172,7 +172,12 @@ async function join(body, deps) {
 
 // ---------- staff ----------
 
+/** Who may stamp: a phone with the café's staff link, or the café's owner signed in on the dashboard. */
 async function authCafe(body, deps) {
+  if (!body.token && body.session) {
+    const r = await ownedCafe({ session: body.session, cafe: body.cafe }, deps);
+    return r.cafe || null;
+  }
   const cafe = await deps.store.getCafe(String(body.cafe || ''));
   const token = String(body.token || '');
   if (!cafe || !token || !safeEqual(await deps.sha256Hex(token), cafe.secretHash)) return null;

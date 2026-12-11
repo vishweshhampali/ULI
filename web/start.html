@@ -108,6 +108,7 @@
 <section id="dash" class="hidden">
   <select id="cafePick" class="hidden" aria-label="Café"></select>
   <h1 id="dashName"></h1>
+  <a id="stampLink"><button type="button" class="big">Stamp a card</button></a>
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
     <button role="tab" data-tab="design">Design</button>
@@ -542,6 +543,7 @@ function showCafe(id) {
   lastSummary = null;
   $('closeName').value = '';
   $('joinLink').textContent = `${here}join.html?c=${encodeURIComponent(current.id)}`;
+  $('stampLink').href = `${here}stamp.html?cafe=${encodeURIComponent(current.id)}`;
   document.querySelector('[data-panel=staff] .staffSlot').innerHTML = '';
   ['tCustomers', 'tCollecting', 'tStamps', 'tRewards'].forEach((k) => { $(k).textContent = '–'; });
   tab('overview');

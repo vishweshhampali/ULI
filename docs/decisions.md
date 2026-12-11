@@ -223,3 +223,6 @@ Cloudflare Workers + D1 for the live backend.
 ## Poster as PDF (2026-12-11)
 - `web/poster-pdf.js` draws the poster (or 4 table cards) on an A4 canvas at 200 dpi and wraps it as a one-image PDF, all in the browser: no library, no server, nothing sent. Drawing on canvas uses the phone's fonts, so any script in a café name works. Lossless (Flate via CompressionStream), JPEG fallback for old browsers. A poster is about 100 KB.
 - Button "Download PDF" on counter.html, for cafés without a printer (send to a print shop).
+
+## Owner can stamp from the dashboard (2026-12-11)
+- Dashboard has a "Stamp a card" button -> stamp.html?cafe=ID. With no staff link for that café on the device, the stamp page uses the owner's sign-in session instead. The server's `authCafe` accepts either the staff secret or a valid session whose email owns the café (a bare Google ID token is not accepted). A staff link saved for the same café still takes priority.

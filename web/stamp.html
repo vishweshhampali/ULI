@@ -11,7 +11,7 @@
 <body>
 <header class="topbar">
   <span class="wordmark"><img src="assets/mark.svg" alt="">Comeagain</span>
-  <span class="hint">Staff</span>
+  <span class="hint" id="who">Staff</span>
 </header>
 <h1 id="title">Stamp a card</h1>
 
@@ -67,10 +67,19 @@ if (frag.get('c') && frag.get('k')) {
   localStorage.setItem('staff', JSON.stringify({ cafe: frag.get('c'), token: frag.get('k') }));
   history.replaceState(null, '', location.pathname);
 }
-const staff = JSON.parse(localStorage.getItem('staff') || 'null');
+// The owner can also stamp from the dashboard (stamp.html?cafe=ID): their sign-in stands in for the staff link.
+const saved = JSON.parse(localStorage.getItem('staff') || 'null');
+const ownerCafe = new URLSearchParams(location.search).get('cafe');
+const ownerSession = localStorage.getItem('comeagainSession');
+let staff = saved;
+if (ownerCafe && !(saved && saved.cafe === ownerCafe)) staff = ownerSession ? { cafe: ownerCafe, session: ownerSession } : null;
+const auth = () => (staff.token ? { token: staff.token } : { session: staff.session });
+if (ownerCafe) $('who').innerHTML = '<a href="start.html">Back to dashboard</a>';
 
 const ERRORS = {
-  unauthorised: 'This phone is not set up for this café. Open the staff link again.',
+  unauthorised: staff?.session && !staff?.token
+    ? 'Your sign-in has expired. Go back to the dashboard and sign in again.'
+    : 'This phone is not set up for this café. Open the staff link again.',
   not_found: 'Card not found. Check the code and try again.',
   wrong_cafe: 'This card belongs to a different café.',
   redeemed: 'This card was already redeemed. Ask the customer to open their pass again: it now shows a new code.',
@@ -213,14 +222,14 @@ async function run(body) {
 
 $('doStamp').addEventListener('click', async () => {
   $('doStamp').disabled = true;
-  const body = { action: 'stamp', cafe: staff.cafe, token: staff.token, card: current, req: newReq() };
+  const body = { action: 'stamp', cafe: staff.cafe, ...auth(), card: current, req: newReq() };
   if (howMany > 1) body.stamps = howMany;
   await run(body);
 });
 
 $('doRedeem').addEventListener('click', async () => {
   $('doRedeem').disabled = true;
-  await run({ action: 'redeem', cafe: staff.cafe, token: staff.token, card: current, req: newReq() });
+  await run({ action: 'redeem', cafe: staff.cafe, ...auth(), card: current, req: newReq() });
   $('doRedeem').disabled = false;
 });
 
