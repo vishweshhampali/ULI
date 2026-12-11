@@ -12,6 +12,15 @@
   .mini { padding-left: 1.2rem; } .mini li { margin: .3rem 0; }
   .danger { margin-top: 2.5rem; border-color: #f3c4c2; }
   .danger h2 { color: var(--bad); }
+  .checks { padding: 0; margin: .4rem 0 0; }
+  .checks li { list-style: none; display: grid; grid-template-columns: 1.6rem 1fr auto; gap: .6rem; align-items: center; padding: .55rem 0; border-top: 1px solid var(--line); }
+  .checks li::before { content: ""; width: 1.3rem; height: 1.3rem; border-radius: 50%; border: 2px solid var(--line); box-sizing: border-box; }
+  .checks li.done::before { content: "✓"; border: 0; background: var(--red); color: #fff; font-weight: 800; font-size: .8rem; display: grid; place-items: center; }
+  .checks li.done b { color: var(--grey); text-decoration: line-through; font-weight: 600; }
+  .checks span { display: block; color: var(--grey); font-size: .85rem; }
+  .checks button { width: auto; margin: 0; padding: .45rem .8rem; font-size: .85rem; }
+  .onephone { margin: 1rem 0; }
+  .onephone summary { font-weight: 700; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -58,7 +67,8 @@
     <p class="step-label">Step 3 of 5</p>
     <h1>Set up the shop phone</h1>
     <div class="staffSlot"></div>
-    <button id="toStep4" type="button">Next: try your card</button>
+    <button id="toStep4" type="button">Done: the shop phone is set up</button>
+    <button id="skipStaff" type="button" class="secondary">Skip for now</button>
   </div>
 
   <div id="step4" class="hidden">
@@ -72,7 +82,14 @@
       <li>On the shop phone, scan the card and tap <strong>Confirm stamp</strong>.</li>
       <li>Watch the stamp appear on your card within a few seconds.</li>
     </ol>
-    <p class="hint">Your test card counts as one customer. You can remove it later under Customers.</p>
+    <details class="onephone"><summary>Only one phone?</summary>
+      <ol class="mini">
+        <li>Tap <strong>Or open it on this phone</strong> and add the card to Google Wallet.</li>
+        <li>Open the card in Google Wallet and note the 8-character code under the QR code.</li>
+        <li>Open the staff page (your shop phone link), type the code under <strong>Or type the code under the QR</strong>, and tap <strong>Confirm stamp</strong>.</li>
+      </ol>
+    </details>
+    <p class="hint">Your test card counts as one customer. You can remove it later under Customers. Short on time? Skip this and try it later.</p>
     <button id="toStep5" type="button">Next: counter poster</button>
   </div>
 
@@ -99,6 +116,10 @@
   </nav>
 
   <div data-panel="overview">
+    <div id="checklist" class="panel hidden">
+      <h2>Getting started</h2>
+      <ul class="checks"></ul>
+    </div>
     <div class="totals">
       <div><b id="tCustomers">–</b>customers</div>
       <div><b id="tCollecting">–</b>cards collecting</div>
@@ -187,6 +208,8 @@
     <p><strong>Shown only once.</strong> Scan this QR code with the shop phone's camera. That phone can then stamp cards.
       Don't share it anywhere else.</p>
     <div id="staffQr"></div>
+    <p class="hint">Using this phone as the shop phone? Open the link here instead.</p>
+    <a id="openStaff" target="_blank"><button type="button">This is the shop phone: open it here</button></a>
     <div id="staffLink" class="linkbox"></div>
     <button id="copyStaff" class="secondary" type="button">Copy link</button>
   </div>
@@ -347,6 +370,10 @@ function checkBasics(d) {
 
 const cafeBody = (d) => ({ name: d.name, reward: d.reward, target: d.target, color: d.color, ...(d.logo ? { logo: d.logo } : {}) });
 
+// ---------- set-up progress kept on this device (for the Getting started list) ----------
+const markDone = (cafeId, what) => localStorage.setItem(`setup:${what}:${cafeId}`, '1');
+const isDone = (cafeId, what) => localStorage.getItem(`setup:${what}:${cafeId}`) === '1';
+
 // ---------- staff link (shown once) ----------
 function showStaff(slot, cafe, token) {
   slot.innerHTML = '';
@@ -354,6 +381,8 @@ function showStaff(slot, cafe, token) {
   const link = `${here}stamp.html#c=${encodeURIComponent(cafe.id)}&k=${token}`;
   slot.querySelector('.sName').textContent = cafe.name;
   $('staffLink').textContent = link;
+  $('openStaff').href = link;
+  $('openStaff').addEventListener('click', () => markDone(cafe.id, 'staff'));
   const qr = qrcode(0, 'M');
   qr.addData(link);
   qr.make();
@@ -403,6 +432,7 @@ $('create').addEventListener('click', async (e) => {
   showStaff($('step3').querySelector('.staffSlot'), res.cafe, res.staffToken);
   const id = encodeURIComponent(res.cafe.id);
   $('posterLink').href = `${here}counter.html?c=${id}`;
+  for (const a of ['posterLink', 'cardsLink']) $(a).onclick = () => markDone(res.cafe.id, 'poster');
   $('cardsLink').href = `${here}counter.html?c=${id}&layout=cards`;
   const join = `${here}join.html?c=${id}`;
   $('tryLink').href = join;
@@ -412,7 +442,11 @@ $('create').addEventListener('click', async (e) => {
   $('tryQr').innerHTML = q.createSvgTag({ cellSize: 6, margin: 3, scalable: true });
   step(3);
 });
-$('toStep4').addEventListener('click', () => { $('step3').querySelector('.staffSlot').innerHTML = ''; step(4); });
+const leaveStaffStep = () => { $('step3').querySelector('.staffSlot').innerHTML = ''; step(4); };
+$('toStep4').addEventListener('click', () => { markDone(created.id, 'staff'); leaveStaffStep(); });
+$('skipStaff').addEventListener('click', () => {
+  if (confirm('The staff link is shown only once. You can make a new one any time under Staff in your dashboard. Skip for now?')) leaveStaffStep();
+});
 $('toStep5').addEventListener('click', () => step(5));
 $('finish').addEventListener('click', () => load(created?.id));
 
@@ -437,13 +471,15 @@ function tab(name) {
   document.querySelectorAll('[data-panel]').forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== name));
   clearMsg();
   if (name === 'design') openDesign();
+  if (name === 'overview') renderChecklist();
 }
 document.querySelectorAll('[role=tab]').forEach((t) => t.addEventListener('click', () => tab(t.dataset.tab)));
 
 async function loadCards() {
   $('download').disabled = true;
-  const res = await api({ action: 'cafecards', cafe: current.id });
-  if (!res.ok) return;
+  const cafeId = current.id;
+  const res = await api({ action: 'cafecards', cafe: cafeId });
+  if (!res.ok || current?.id !== cafeId) return;
   cardsRes = res;
   const t = res.summary;
   $('tCustomers').textContent = t.customers;
@@ -451,6 +487,45 @@ async function loadCards() {
   $('tStamps').textContent = t.stamps;
   $('tRewards').textContent = t.rewards;
   $('download').disabled = false;
+  lastSummary = t;
+  renderChecklist();
+}
+
+let lastSummary = null;
+function renderChecklist() {
+  const t = lastSummary;
+  if (!t || !current) return;
+  const id = current.id;
+  const items = [
+    { done: true, title: 'Card created' },
+    { done: t.stamps > 0 || isDone(id, 'staff'), title: 'Shop phone set up', hint: 'Open the staff link on the phone at the till.', go: 'staff', label: 'Set up' },
+    { done: t.customers > 0 || isDone(id, 'poster'), title: 'Poster printed', hint: 'Put it by the till so customers can scan it.', go: 'poster', label: 'Print' },
+    { done: t.customers > 0, title: 'First customer joined', hint: 'Scan your poster with your own phone to try it.' },
+    { done: t.stamps > 0, title: 'First stamp given', hint: "Scan the customer's card with the shop phone." },
+  ];
+  const box = $('checklist');
+  box.classList.toggle('hidden', items.every((i) => i.done));
+  const ul = box.querySelector('.checks');
+  ul.innerHTML = '';
+  for (const i of items) {
+    const li = document.createElement('li');
+    li.classList.toggle('done', i.done);
+    const text = document.createElement('div');
+    const b = document.createElement('b');
+    b.textContent = i.title;
+    text.append(b);
+    if (!i.done && i.hint) { const sp = document.createElement('span'); sp.textContent = i.hint; text.append(sp); }
+    li.append(text);
+    if (!i.done && i.go) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'secondary';
+      btn.textContent = i.label;
+      btn.addEventListener('click', () => tab(i.go));
+      li.append(btn);
+    } else li.append(document.createElement('span'));
+    ul.append(li);
+  }
 }
 
 function showCafe(id) {
@@ -460,6 +535,9 @@ function showCafe(id) {
   renderPass(document.querySelector('.dashPreview'), current);
   $('dashPoster').href = `${here}counter.html?c=${encodeURIComponent(current.id)}`;
   $('dashCards').href = `${here}counter.html?c=${encodeURIComponent(current.id)}&layout=cards`;
+  for (const a of ['dashPoster', 'dashCards']) $(a).onclick = () => { markDone(current.id, 'poster'); renderChecklist(); };
+  $('checklist').classList.add('hidden');
+  lastSummary = null;
   $('closeName').value = '';
   $('joinLink').textContent = `${here}join.html?c=${encodeURIComponent(current.id)}`;
   document.querySelector('[data-panel=staff] .staffSlot').innerHTML = '';

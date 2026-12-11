@@ -286,13 +286,22 @@ test.describe('café owner page', () => {
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.getByRole('button', { name: 'Copy link' }).click();
     await expect(page.getByRole('button', { name: 'Copied ✓' })).toBeVisible();
-    await page.getByRole('button', { name: 'Next: try your card' }).click();
+    // One-phone set-up: the same link opens here.
+    await expect(page.locator('#openStaff')).toHaveAttribute('href', 'http://localhost:4173/stamp.html#c=corner-cafe-ab12c&k=TOKEN123');
+    // Skipping warns that the link is shown only once; cancelling stays on the step.
+    page.once('dialog', (d) => { expect(d.message()).toContain('shown only once'); d.dismiss(); });
+    await page.getByRole('button', { name: 'Skip for now' }).click();
+    await expect(page.getByText('Step 3 of 5')).toBeVisible();
+    await page.getByRole('button', { name: 'Done: the shop phone is set up' }).click();
     await expect(page.locator('#staffLink')).toHaveCount(0); // the secret is gone from the page
 
     // Step 4: the owner tries their own card.
     await expect(page.getByText('Step 4 of 5')).toBeVisible();
     await expect(page.locator('#tryQr svg')).toBeVisible();
     await expect(page.locator('#tryLink')).toHaveAttribute('href', 'http://localhost:4173/join.html?c=corner-cafe-ab12c');
+    await page.getByText('Only one phone?').click();
+    await expect(page.locator('.onephone')).toContainText('Or type the code under the QR');
+    await expect(page.locator('.onephone ol')).toBeVisible();
     await page.getByRole('button', { name: 'Next: counter poster' }).click();
 
     // Step 5: poster or table cards, then the dashboard.
@@ -302,6 +311,18 @@ test.describe('café owner page', () => {
     await page.getByRole('button', { name: 'Go to my dashboard' }).click();
     await expect(page.locator('#dashName')).toHaveText('Corner Café');
     await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+
+    // Getting started: card and shop phone done (the owner said so), the rest still to do.
+    const list = page.locator('#checklist');
+    await expect(list).toBeVisible();
+    await expect(list.locator('li.done')).toHaveText(['Card created', 'Shop phone set up']);
+    await expect(list).toContainText('First stamp given');
+    await list.getByRole('button', { name: 'Print' }).click();
+    await expect(page.getByRole('tab', { name: 'Poster' })).toHaveAttribute('aria-selected', 'true');
+    const [poster] = await Promise.all([page.waitForEvent('popup'), page.locator('#dashPoster').click()]);
+    await poster.close();
+    await page.getByRole('tab', { name: 'Overview' }).click();
+    await expect(list.locator('li.done')).toHaveText(['Card created', 'Shop phone set up', 'Poster printed']);
   });
 
   test('dashboard: totals, card design save, download, remove a card', async ({ page }) => {
@@ -322,6 +343,7 @@ test.describe('café owner page', () => {
     await expect(page.locator('#tStamps')).toHaveText('11');
     await expect(page.locator('#tRewards')).toHaveText('1');
     await expect(page.locator('#alerts')).toBeEmpty(); // not an admin
+    await expect(page.locator('#checklist')).toBeHidden(); // customers and stamps: nothing left to set up
 
     await page.getByRole('tab', { name: 'Design' }).click();
     await page.getByLabel('The reward').fill('Free cake');
