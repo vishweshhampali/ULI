@@ -85,9 +85,23 @@ export function GoogleWalletProvider(config) {
     }
     return out;
   };
-  const rewardLine = (card, cafe) => (isFull(card, cafe)
-    ? { label: 'Reward ready!', balance: { string: cafe.reward || 'Show at the counter' } }
-    : reward(cafe));
+  // The second line on the front of the pass: reward ready, else saved rewards with their date, else the reward.
+  const dayMonth = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const rewardLine = (card, cafe) => {
+    if (isFull(card, cafe)) return { label: 'Reward ready!', balance: { string: cafe.reward || 'Show at the counter' } };
+    const saved = card.saved || [];
+    if (saved.length) {
+      return {
+        label: saved.length === 1 ? 'Saved reward' : `Saved rewards: ${saved.length}`,
+        balance: { string: `${cafe.reward || 'Reward'}, until ${dayMonth(saved[0].expiresAt)}` },
+      };
+    }
+    return reward(cafe);
+  };
+  // The café's saving rule, in the pass details (changes with the café's settings).
+  const savingRule = (cafe) => (cafe.saveMax > 0
+    ? ` You can save a reward for later: it lasts ${cafe.saveDays} days${cafe.saveMax > 1 ? `, and you can keep up to ${cafe.saveMax}` : ''}.`
+    : '');
   const barcode = (card) => ({ type: 'QR_CODE', value: card.cardId, alternateText: formatShortCode(card.cardId) });
   // Stamp-grid picture for this count (scripts/grid.mjs, served by GitHub Pages).
   const grid = (card, cafe) => {
@@ -109,7 +123,7 @@ export function GoogleWalletProvider(config) {
         hexBackgroundColor: cafe.color || '#5b3a29',
         reviewStatus: 'UNDER_REVIEW',
         textModulesData: cafe.reward
-          ? [{ id: 'reward', header: 'Reward', body: `Collect ${cafe.target} stamps, get ${cafe.reward}.` }]
+          ? [{ id: 'reward', header: 'Reward', body: `Collect ${cafe.target} stamps, get ${cafe.reward}.${savingRule(cafe)}` }]
           : undefined,
       };
       let r = await call('POST', '/loyaltyClass', cls);

@@ -682,6 +682,16 @@ describe('GoogleWalletProvider', () => {
     expect(sent.at(-1).body.textModulesData).toEqual([
       { id: 'saved', header: 'Saved rewards: 2', body: 'Free coffee. Ask at the counter. Use by 10 Jan 2027 (the first one).' },
     ]);
+    // ...and on the front, in place of the reward line.
+    expect(sent.at(-1).body.secondaryLoyaltyPoints).toEqual({ label: 'Saved rewards: 2', balance: { string: 'Free coffee, until 10 Jan' } });
+    await w.updateCount({ ...card, count: 1, saved: [{ expiresAt: Date.UTC(2027, 0, 10) }] }, cafe);
+    expect(sent.at(-1).body.secondaryLoyaltyPoints).toEqual({ label: 'Saved reward', balance: { string: 'Free coffee, until 10 Jan' } });
+    // The café's saving rule is in the pass details.
+    await w.setupCafe({ ...cafe, saveMax: 3, saveDays: 30 });
+    expect(sent.at(-1).body.textModulesData[0].body).toBe(
+      'Collect 3 stamps, get Free coffee. You can save a reward for later: it lasts 30 days, and you can keep up to 3.');
+    await w.setupCafe({ ...cafe, saveMax: 0, saveDays: 30 });
+    expect(sent.at(-1).body.textModulesData[0].body).toBe('Collect 3 stamps, get Free coffee.');
     expect(sent.filter((x) => x.url.includes('oauth2'))).toHaveLength(1); // token reused
   });
 });
