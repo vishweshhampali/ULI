@@ -444,8 +444,9 @@ test('landing page: pitch, demo card and Start free', async ({ page }) => {
 test('landing page: pricing section, and terms linked from the footer', async ({ page }) => {
   await page.goto('/index.html');
   const pricing = page.locator('#pricing');
-  await expect(pricing).toContainText('Free');
-  await expect(pricing).toContainText('30 days');
+  await expect(pricing).toContainText('£20 / month');
+  await expect(pricing).toContainText('No contract');
+  await expect(pricing).toContainText('Leave any time');
   await expect(pricing.getByRole('button', { name: 'Start free' })).toBeVisible();
   await page.locator('footer').getByRole('link', { name: 'Terms' }).click();
   await expect(page).toHaveURL(/terms\.html$/);

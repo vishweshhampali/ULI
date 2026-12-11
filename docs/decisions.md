@@ -209,3 +209,8 @@ Cloudflare Workers + D1 for the live backend.
 - `web/terms.html`: short, plain terms for cafés. Free in pilot; at least 30 days' notice before any price, nothing charged unless the café chooses to continue; café owns its data and can download it and close at any time; service provided as is. No governing-law clause or business address yet: add both once the business is registered.
 - Landing page has a Pricing section (Free pilot, flat price per café, no per-customer fees). The actual price is not published until decided.
 - Sign-in screen says signing in means agreeing to the terms. Contact for now is GitHub issues; switch to a business email with the domain.
+
+## Price: £20 a month (2026-12-11)
+- £20 per café per month, pay as you go: no contract, no minimum term, no set-up fee, join and leave any time. Free during the pilot, with 30 days' notice before paid months start. Shown on the landing page and in the terms.
+- Google Wallet publishing access approved on 2026-12-08: passes can now be saved by any Google account, not only test accounts.
+- Payment collection is not built yet (and stays outside the core product).
