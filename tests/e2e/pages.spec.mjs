@@ -61,6 +61,27 @@ test.describe('stamp page', () => {
     await expect(page.getByPlaceholder('ABCD-EFGH')).toHaveValue('');
   });
 
+  test('several items: + picks the number of stamps, sent in one request', async ({ page }) => {
+    const requests = await mockApi(page, (b) => ({ ok: true, added: b.stamps, card: card(2 + b.stamps) }));
+    await page.goto('/stamp.html#c=cafe-a&k=S');
+    await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
+    await page.getByRole('button', { name: 'Use code' }).click();
+    await expect(page.getByRole('button', { name: 'One stamp less' })).toBeDisabled();
+    await page.getByRole('button', { name: 'One stamp more' }).click();
+    await expect(page.locator('#howMany')).toHaveText('2');
+    await page.getByRole('button', { name: 'Confirm 2 stamps' }).click();
+    await expect(page.locator('#resultMsg')).toHaveText('2 stamps added.');
+    await expect(page.locator('#resultCount')).toHaveText('4/9');
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ action: 'stamp', stamps: 2 });
+
+    // The next customer starts at one stamp again.
+    await page.getByRole('button', { name: 'Next customer' }).click();
+    await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
+    await page.getByRole('button', { name: 'Use code' }).click();
+    await expect(page.getByRole('button', { name: 'Confirm stamp' })).toBeVisible();
+  });
+
   test('one tap sends one stamp, even if tapped twice', async ({ page }) => {
     const requests = await mockApi(page, () => ({ ok: true, card: card(1) }));
     await page.goto('/stamp.html#c=cafe-a&k=S');
@@ -94,7 +115,7 @@ test.describe('stamp page', () => {
   for (const [error, text] of [
     ['wrong_cafe', 'This card belongs to a different café.'],
     ['redeemed', 'This card was already redeemed.'],
-    ['too_soon', 'Already stamped in the last minute.'],
+    ['too_soon', 'stamped less than a minute ago, so no stamp was added'],
     ['unauthorised', 'This phone is not set up for this café.'],
   ]) {
     test(`shows a clear message for ${error}`, async ({ page }) => {

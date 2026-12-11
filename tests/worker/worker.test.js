@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import crypto from 'node:crypto';
 import worker, { makeDeps } from '../../worker/src/index.js';
-import { handleRequest, base32Encode, parseCardInput, formatShortCode, slugify } from '../../worker/src/core.js';
+import { handleRequest, base32Encode, parseCardInput, formatShortCode, slugify, decideStamp } from '../../worker/src/core.js';
 import { GoogleWalletProvider } from '../../worker/src/wallet.js';
 import { verifyGoogleIdToken, resetCertCache, importPrivateKey } from '../../worker/src/google.js';
 import { fakeD1 } from './d1.js';
@@ -37,7 +37,7 @@ function setup() {
 
   const signup = async (name = 'Corner Café', target = 3, email = OWNER) => {
     const r = await call({ action: 'signup', idToken: idToken(email), nonce: NONCE, name, target });
-    return { ...r, staff: (card, req) => call({ action: 'stamp', cafe: r.cafe.id, token: r.staffToken, card, req }) };
+    return { ...r, staff: (card, req, stamps) => call({ action: 'stamp', cafe: r.cafe.id, token: r.staffToken, card, req, stamps }) };
   };
   const join = async (cafeId) => {
     const r = await call({ action: 'join', cafe: cafeId });
@@ -287,10 +287,27 @@ describe('stamp', () => {
   beforeEach(async () => { s = setup(); cafe = await s.signup('Corner Cafe', 9); cardId = (await s.join(cafe.cafe.id)).cardId; });
 
   it('stamps by full ID or short code and updates the pass', async () => {
-    expect(await cafe.staff(cardId)).toEqual({ ok: true, walletSynced: true, card: { shortCode: formatShortCode(cardId), count: 1, target: 9, full: false } });
+    expect(await cafe.staff(cardId)).toEqual({ ok: true, walletSynced: true, added: 1, card: { shortCode: formatShortCode(cardId), count: 1, target: 9, full: false } });
     s.tick(61_000);
     expect(await cafe.staff(formatShortCode(cardId).toLowerCase())).toMatchObject({ ok: true, card: { count: 2 } });
     expect(s.wallet.calls.at(-1)[0]).toBe('updateCount');
+  });
+
+  it('adds several stamps in one go, capped at the target, and a retry does not add more', async () => {
+    expect(await cafe.staff(cardId, 'reqTwoStamps0000', 2)).toMatchObject({ ok: true, added: 2, card: { count: 2, full: false } });
+    expect(await cafe.staff(cardId, 'reqTwoStamps0000', 2)).toMatchObject({ ok: true, added: 2, card: { count: 2 } }); // same request: same answer
+    s.tick(61_000);
+    expect(await cafe.staff(cardId, undefined, 10)).toMatchObject({ ok: true, added: 7, card: { count: 9, full: true } });
+    for (const bad of [0, 11, 1.5, 'x']) {
+      expect(await cafe.staff(cardId, undefined, bad)).toEqual({ ok: false, error: 'bad_stamps' });
+    }
+  });
+
+  it('decideStamp: several stamps at once, never past the target; the 1-minute guard still applies', () => {
+    const base = { cardId: 'X', cafeId: 'cafe-a', count: 2, redeemed: false, lastStampAt: 0 };
+    expect(decideStamp(base, 'cafe-a', 9, 61_000, 60_000, 2)).toEqual({ ok: true, count: 4 });
+    expect(decideStamp({ ...base, count: 8 }, 'cafe-a', 9, 61_000, 60_000, 3)).toEqual({ ok: true, count: 9 });
+    expect(decideStamp({ ...base, lastStampAt: 1000 }, 'cafe-a', 9, 30_000, 60_000, 2)).toEqual({ ok: false, error: 'too_soon' });
   });
 
   it('blocks a second stamp within a minute', async () => {

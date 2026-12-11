@@ -69,14 +69,15 @@ export function slugify(name) {
   return s.length >= 2 ? s : 'cafe';
 }
 
-export function decideStamp(card, cafeId, target, nowMs, minIntervalMs) {
+/** n stamps for one purchase (several items); the count never goes past the target. */
+export function decideStamp(card, cafeId, target, nowMs, minIntervalMs, n = 1) {
   if (!card) return { ok: false, error: 'not_found' };
   if (card.cafeId !== cafeId) return { ok: false, error: 'wrong_cafe' };
   if (card.redeemed) return { ok: false, error: 'redeemed' };
   if (card.count >= target) return { ok: false, error: 'full' };
   // last_stamp_at is also set when a card is created, so the guard applies only once stamped.
   if (card.count > 0 && card.lastStampAt && nowMs - card.lastStampAt < minIntervalMs) return { ok: false, error: 'too_soon' };
-  return { ok: true, count: card.count + 1 };
+  return { ok: true, count: Math.min(card.count + n, target) };
 }
 
 export function decideRedeem(card, cafeId, target) {
@@ -205,11 +206,15 @@ async function once(body, cafe, deps, work) {
   }
 }
 
+const MAX_STAMPS_AT_ONCE = 10;
+
 async function stamp(body, deps) {
   const cafe = await authCafe(body, deps);
   if (!cafe) return { ok: false, error: 'unauthorised' };
   const parsed = parseCardInput(body.card);
   if (!parsed) return { ok: false, error: 'bad_code' };
+  const n = body.stamps === undefined ? 1 : body.stamps;
+  if (!Number.isInteger(n) || n < 1 || n > MAX_STAMPS_AT_ONCE) return { ok: false, error: 'bad_stamps' };
 
   return once(body, cafe, deps, async () => {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -217,12 +222,12 @@ async function stamp(body, deps) {
       if (found.error) return { ok: false, error: found.error };
       const card = found.card;
       const now = deps.now();
-      const d = decideStamp(card, cafe.id, cafe.target, now, deps.config.minStampIntervalMs);
+      const d = decideStamp(card, cafe.id, cafe.target, now, deps.config.minStampIntervalMs, n);
       if (!d.ok) return d.error === 'full' ? { ok: false, error: 'full', card: cardView(card, cafe) } : d;
       if (!(await deps.store.stampIf(card, d.count, now))) continue; // changed under us: read again
       const updated = { ...card, count: d.count, lastStampAt: now };
       const synced = await walletCall(deps, 'updateCount', () => deps.wallet.updateCount(updated, branded(cafe, deps)));
-      return { ok: true, card: cardView(updated, cafe), walletSynced: synced };
+      return { ok: true, card: cardView(updated, cafe), added: d.count - card.count, walletSynced: synced };
     }
     return { ok: false, error: 'in_progress' };
   });

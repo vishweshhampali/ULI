@@ -214,3 +214,8 @@ Cloudflare Workers + D1 for the live backend.
 - £20 per café per month, pay as you go: no contract, no minimum term, no set-up fee, join and leave any time. Free during the pilot, with 30 days' notice before paid months start. Shown on the landing page and in the terms.
 - Google Wallet publishing access approved on 2026-12-08: passes can now be saved by any Google account, not only test accounts.
 - Payment collection is not built yet (and stays outside the core product).
+
+## Brick red, and several stamps in one scan (2026-12-11)
+- Brand red softened from #e10600 to brick red #c0392b (logo, site, default swatch). Errors use a deeper #a5281b.
+- Stamp page has a − / + stepper (1 to 10). `stamp` takes optional `stamps` (integer 1..10, else `bad_stamps`); the count is capped at the target and the answer says how many were `added`. The one-scan-a-minute guard (`too_soon`) stays, so a double scan still never adds an extra stamp.
+- iPhone works as the shop phone and for the dashboard (Safari). Only customers need Android for Google Wallet. Safari may clear the saved staff link after about 7 days without use: re-open the link or make a new one.

@@ -33,6 +33,12 @@
 <section id="confirm" class="hidden">
   <p class="muted">Card</p>
   <div id="confirmCode" class="code"></div>
+  <div class="stepper" role="group" aria-label="Stamps">
+    <span class="muted">Stamps</span>
+    <button id="less" type="button" class="secondary" aria-label="One stamp less">−</button>
+    <output id="howMany" aria-live="polite">1</output>
+    <button id="more" type="button" class="secondary" aria-label="One stamp more">+</button>
+  </div>
   <button id="doStamp" class="big">Confirm stamp</button>
   <button id="cancel" class="secondary">Cancel</button>
 </section>
@@ -68,7 +74,8 @@ const ERRORS = {
   not_found: 'Card not found. Check the code and try again.',
   wrong_cafe: 'This card belongs to a different café.',
   redeemed: 'This card was already redeemed. Ask the customer to open their pass again: it now shows a new code.',
-  too_soon: 'Already stamped in the last minute. No new stamp was added.',
+  too_soon: 'This card was stamped less than a minute ago, so no stamp was added. For several items, use + before confirming.',
+  bad_stamps: 'Choose between 1 and 10 stamps.',
   ambiguous: 'That code matches more than one card. Please scan the QR instead.',
   bad_code: "That doesn't look like a card code.",
   not_full: 'The card is not full yet.',
@@ -132,10 +139,23 @@ async function startScanning() {
   }
 }
 
+// Several items in one purchase: staff pick how many stamps before confirming.
+let howMany = 1;
+function setHowMany(n) {
+  howMany = Math.max(1, Math.min(10, n));
+  $('howMany').textContent = howMany;
+  $('less').disabled = howMany === 1;
+  $('more').disabled = howMany === 10;
+  $('doStamp').textContent = howMany === 1 ? 'Confirm stamp' : `Confirm ${howMany} stamps`;
+}
+$('less').addEventListener('click', () => setHowMany(howMany - 1));
+$('more').addEventListener('click', () => setHowMany(howMany + 1));
+
 function askConfirm(card) {
   current = card;
   $('confirmCode').textContent = fmt(card);
   $('doStamp').disabled = false;
+  setHowMany(1);
   showOnly('confirm');
 }
 
@@ -177,7 +197,11 @@ $('manual').addEventListener('submit', (e) => {
 });
 
 const OK_TEXT = {
-  stamp: (res) => (res.card?.full ? 'Stamped. Card is now full!' : 'Stamped.'),
+  stamp: (res) => {
+    const n = res.added || 1;
+    const added = n === 1 ? 'Stamped.' : `${n} stamps added.`;
+    return res.card?.full ? `${added} Card is now full!` : added;
+  },
   redeem: () => 'Reward given. The card is reset to 0.',
 };
 
@@ -189,7 +213,9 @@ async function run(body) {
 
 $('doStamp').addEventListener('click', async () => {
   $('doStamp').disabled = true;
-  await run({ action: 'stamp', cafe: staff.cafe, token: staff.token, card: current, req: newReq() });
+  const body = { action: 'stamp', cafe: staff.cafe, token: staff.token, card: current, req: newReq() };
+  if (howMany > 1) body.stamps = howMany;
+  await run(body);
 });
 
 $('doRedeem').addEventListener('click', async () => {
