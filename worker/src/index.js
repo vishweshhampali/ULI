@@ -128,6 +128,8 @@ export default {
     const cold = !warm; warm = true;
     try {
       deps = makeDeps(env, overrides, url.origin, timer);
+      // Bookkeeping that the reply does not need (the stored answer for retries) finishes after it is sent.
+      if (ctx?.waitUntil && !deps.defer) deps.defer = (p) => ctx.waitUntil(Promise.resolve(p).catch((e) => console.error('deferred write failed', String(e?.message || e))));
 
       // Café logos for Google Wallet and the pages. Versioned links, so they can be cached for long.
       const logo = url.pathname.match(/^\/logo\/([a-z0-9-]{2,40})\.png$/);

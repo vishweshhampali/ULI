@@ -27,8 +27,8 @@ run_worker_first = ["/api", "/api/*", "/logo/*", "/apple/*"]
 
 [[d1_databases]]
 binding = "DB"
-database_name = "comeagain"
-database_id = "71998a17-6c45-4269-b2ea-5d876bd71ba8"
+database_name = "comeagain-eu"   # Western Europe (UK cafés); created 2026-12-12, replaced "comeagain" in Singapore
+database_id = "79bca8aa-2978-45f3-b10f-68ca525727f4"
 migrations_dir = "migrations"
 
 [triggers]

@@ -761,4 +761,33 @@ describe('speed check (TIMING)', () => {
       expect(String(logs)).not.toContain('no-such-cafe'); // never the request's values
     } finally { console.log = orig; }
   });
+
+  it('a scan check takes 2 database trips and a stamp 4; the stored answer for retries is written after the reply', async () => {
+    const s = setup();
+    const { cafe, session } = await s.signup();
+    const { cardId } = await s.join(cafe.id);
+    s.env.TIMING = '1';
+    const orig = console.log;
+    console.log = () => {};
+    try {
+      const pending = [];
+      const post = async (body) => {
+        const res = await worker.fetch(new Request('https://w.example/api', { method: 'POST', body: JSON.stringify(body) }), s.env, { waitUntil: (p) => pending.push(p) }, { wallet: s.wallet, now: s.deps.now });
+        const db = (res.headers.get('Server-Timing') || '').split(', ').map((x) => x.replace(/^\d+-/, '').split(';')[0]).filter((n) => n.startsWith('db.'));
+        return { answer: await res.json(), db };
+      };
+      const info = await post({ action: 'cardinfo', cafe: cafe.id, session, card: cardId });
+      expect(info.answer.ok).toBe(true);
+      expect(info.db).toEqual(['db.cafeOfSession', 'db.cardWithSaved']);
+      const req = 'R'.repeat(20);
+      const st = await post({ action: 'stamp', cafe: cafe.id, session, card: cardId, req });
+      expect(st.answer).toMatchObject({ ok: true, added: 1 });
+      expect(st.db.filter((n) => n !== 'db.finishRequest')).toEqual(['db.cafeOfSession', 'db.claimRequest', 'db.cardWithSaved', 'db.stampIf']);
+      expect(pending.length).toBeGreaterThan(0);
+      await Promise.all(pending);
+      // A retry gets the first answer back and adds nothing.
+      expect((await post({ action: 'stamp', cafe: cafe.id, session, card: cardId, req })).answer).toEqual(st.answer);
+      expect(rows(s, `SELECT count FROM cards WHERE card_id = '${cardId}'`)).toEqual([{ count: 1 }]);
+    } finally { console.log = orig; }
+  });
 });

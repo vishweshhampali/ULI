@@ -184,16 +184,17 @@ async function join(body, deps) {
 
 /** Who may stamp: the café's owner, signed in on this phone (one login for everything; no staff links). */
 async function authCafe(body, deps) {
-  if (!body.session) return null;
-  const r = await ownedCafe({ session: body.session, cafe: body.cafe }, deps);
-  return r.cafe || null;
+  const token = String(body.session || '');
+  if (!SESSION_RE.test(token)) return null;
+  const now = deps.now();
+  return deps.store.cafeOfSession(await deps.sha256Hex(token), String(body.cafe || ''), now, now + SESSION_MS);
 }
 
-async function findCard(parsed, cafe, store) {
-  if (parsed.cardId) return { card: await store.getCard(parsed.cardId) };
-  const matches = await store.findByShort(cafe.id, parsed.short);
-  if (matches.length > 1) return { error: 'ambiguous' };
-  return { card: matches[0] || null };
+/** The scanned card and its pass's saved rewards (one database trip). */
+async function findCard(parsed, cafe, deps) {
+  const { cards, saved } = await deps.store.cardWithSaved(parsed, cafe.id, deps.now());
+  if (cards.length > 1) return { error: 'ambiguous' };
+  return { card: cards[0] || null, saved };
 }
 
 /**
@@ -208,7 +209,9 @@ async function once(body, cafe, deps, work) {
   if (claim.state === 'running') return { ok: false, error: 'in_progress' };
   try {
     const answer = await work();
-    await deps.store.finishRequest(key, answer);
+    // Stored after the reply goes out when the host allows (saves a trip); a repeat meanwhile is told to retry.
+    const finish = deps.store.finishRequest(key, answer);
+    if (deps.defer) deps.defer(finish); else await finish;
     return answer;
   } catch (e) {
     await deps.store.dropRequest(key);
@@ -230,14 +233,13 @@ async function cardInfo(body, deps) {
   if (!cafe) return { ok: false, error: 'unauthorised' };
   const parsed = parseCardInput(body.card);
   if (!parsed) return { ok: false, error: 'bad_code' };
-  const found = await findCard(parsed, cafe, deps.store);
+  const found = await findCard(parsed, cafe, deps);
   if (found.error) return { ok: false, error: found.error };
   const card = found.card;
   if (!card) return { ok: false, error: 'not_found' };
   if (card.cafeId !== cafe.id) return { ok: false, error: 'wrong_cafe' };
   if (card.redeemed) return { ok: false, error: 'redeemed' };
-  const saved = await deps.store.savedOfPass(card.passId, deps.now());
-  return { ok: true, card: cardView(card, cafe), reward: branded(cafe, deps).reward, ...passInfo(saved, cafe) };
+  return { ok: true, card: cardView(card, cafe), reward: branded(cafe, deps).reward, ...passInfo(found.saved, cafe) };
 }
 
 /** A full card: keep its reward for a later visit and start the next card. */
@@ -247,17 +249,17 @@ async function saveReward(body, deps) {
   const parsed = parseCardInput(body.card);
   if (!parsed) return { ok: false, error: 'bad_code' };
   return once(body, cafe, deps, async () => {
-    const found = await findCard(parsed, cafe, deps.store);
+    const found = await findCard(parsed, cafe, deps);
     if (found.error) return { ok: false, error: found.error };
     const old = found.card;
     const d = decideRedeem(old, cafe.id, cafe.target);
     if (!d.ok) return d;
     const now = deps.now();
-    if (!canSave(cafe, await deps.store.savedOfPass(old.passId, now))) return { ok: false, error: 'save_full' };
+    if (!canSave(cafe, found.saved)) return { ok: false, error: 'save_full' };
     const save = { expiresAt: now + cafe.saveDays * DAY_MS };
     const fresh = { cardId: deps.newId(), cafeId: cafe.id, passId: old.passId, count: 0, redeemed: false, lastStampAt: now, wallet: old.wallet };
-    if (!(await deps.store.completeAndCarry(old, fresh, cafe.target, now, save))) return { ok: false, error: 'redeemed' };
-    const saved = await deps.store.savedOfPass(old.passId, now);
+    const saved = await deps.store.completeAndCarry(old, fresh, cafe.target, now, save);
+    if (!saved) return { ok: false, error: 'redeemed' };
     const synced = await walletCall(deps, 'markRedeemed', () => walletOf(old, deps).markRedeemed({ ...old, redeemed: true }, { ...fresh, saved }, branded(cafe, deps)));
     return { ok: true, card: cardView(fresh, cafe), rewardSaved: true, savedUntil: save.expiresAt, reward: branded(cafe, deps).reward, ...passInfo(saved, cafe), walletSynced: synced };
   });
@@ -270,15 +272,14 @@ async function useReward(body, deps) {
   const parsed = parseCardInput(body.card);
   if (!parsed) return { ok: false, error: 'bad_code' };
   return once(body, cafe, deps, async () => {
-    const found = await findCard(parsed, cafe, deps.store);
+    const found = await findCard(parsed, cafe, deps);
     if (found.error) return { ok: false, error: found.error };
     const card = found.card;
     if (!card) return { ok: false, error: 'not_found' };
     if (card.cafeId !== cafe.id) return { ok: false, error: 'wrong_cafe' };
     if (card.redeemed) return { ok: false, error: 'redeemed' };
-    const now = deps.now();
-    if (!(await deps.store.useSaved(card.passId, now))) return { ok: false, error: 'no_saved' };
-    const saved = await deps.store.savedOfPass(card.passId, now);
+    const saved = await deps.store.useSaved(card.passId, deps.now());
+    if (!saved) return { ok: false, error: 'no_saved' };
     const synced = await walletCall(deps, 'updateCount', () => walletOf(card, deps).updateCount({ ...card, saved }, branded(cafe, deps)));
     return { ok: true, card: cardView(card, cafe), rewardUsed: true, reward: branded(cafe, deps).reward, ...passInfo(saved, cafe), walletSynced: synced };
   });
@@ -295,7 +296,7 @@ async function stamp(body, deps) {
 
   return once(body, cafe, deps, async () => {
     for (let attempt = 0; attempt < 3; attempt++) {
-      const found = await findCard(parsed, cafe, deps.store);
+      const found = await findCard(parsed, cafe, deps);
       if (found.error) return { ok: false, error: found.error };
       const card = found.card;
       const now = deps.now();
@@ -305,12 +306,12 @@ async function stamp(body, deps) {
       const reward = branded(cafe, deps).reward;
       if (d.reward) {
         // Fill the card, then give the reward (or save it) and start the next card with the carried stamps, all at once.
-        if (saveMode && !canSave(cafe, await deps.store.savedOfPass(card.passId, now))) return { ok: false, error: 'save_full' };
+        if (saveMode && !canSave(cafe, found.saved)) return { ok: false, error: 'save_full' };
         const save = saveMode ? { expiresAt: now + cafe.saveDays * DAY_MS } : null;
         const full = { ...card, count: d.count, redeemed: true, lastStampAt: now };
         const fresh = { cardId: deps.newId(), cafeId: cafe.id, passId: card.passId, count: d.carry, redeemed: false, lastStampAt: now, wallet: card.wallet };
-        if (!(await deps.store.completeAndCarry(card, fresh, cafe.target, now, save))) continue;
-        const saved = await deps.store.savedOfPass(card.passId, now);
+        const saved = await deps.store.completeAndCarry(card, fresh, cafe.target, now, save);
+        if (!saved) continue;
         const synced = await walletCall(deps, 'markRedeemed', () => walletOf(card, deps).markRedeemed(full, { ...fresh, saved }, branded(cafe, deps)));
         return {
           ok: true, card: cardView(fresh, cafe), added, carried: d.carry, reward,
@@ -320,7 +321,7 @@ async function stamp(body, deps) {
       }
       if (!(await deps.store.stampIf(card, d.count, now))) continue; // changed under us: read again
       const updated = { ...card, count: d.count, lastStampAt: now };
-      const saved = await deps.store.savedOfPass(card.passId, now);
+      const saved = found.saved; // a stamp does not change saved rewards
       const synced = await walletCall(deps, 'updateCount', () => walletOf(card, deps).updateCount({ ...updated, saved }, branded(cafe, deps)));
       return { ok: true, card: cardView(updated, cafe), added, reward, ...passInfo(saved, cafe), walletSynced: synced };
     }
@@ -335,15 +336,15 @@ async function redeem(body, deps) {
   if (!parsed) return { ok: false, error: 'bad_code' };
 
   return once(body, cafe, deps, async () => {
-    const found = await findCard(parsed, cafe, deps.store);
+    const found = await findCard(parsed, cafe, deps);
     if (found.error) return { ok: false, error: found.error };
     const old = found.card;
     const d = decideRedeem(old, cafe.id, cafe.target);
     if (!d.ok) return d;
     // Same wallet pass, new card ID and barcode: an old screenshot is refused from now on.
     const fresh = { cardId: deps.newId(), cafeId: cafe.id, passId: old.passId, count: 0, redeemed: false, lastStampAt: deps.now(), wallet: old.wallet };
-    if (!(await deps.store.redeemSwap(old, fresh, cafe.target))) return { ok: false, error: 'redeemed' };
-    const saved = await deps.store.savedOfPass(old.passId, deps.now());
+    const saved = await deps.store.redeemSwap(old, fresh, cafe.target, deps.now());
+    if (!saved) return { ok: false, error: 'redeemed' };
     const synced = await walletCall(deps, 'markRedeemed', () => walletOf(old, deps).markRedeemed({ ...old, redeemed: true }, { ...fresh, saved }, branded(cafe, deps)));
     return { ok: true, card: cardView(fresh, cafe), ...passInfo(saved, cafe), walletSynced: synced };
   });
@@ -568,7 +569,7 @@ async function removeCard(body, deps) {
   if (error) return { ok: false, error };
   const parsed = parseCardInput(body.code);
   if (!parsed) return { ok: false, error: 'bad_code' };
-  const found = await findCard(parsed, cafe, deps.store);
+  const found = await findCard(parsed, cafe, deps);
   if (found.error) return { ok: false, error: found.error };
   const card = found.card;
   if (!card || card.cafeId !== cafe.id || card.redeemed) return { ok: false, error: 'not_found' };

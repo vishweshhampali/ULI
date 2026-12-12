@@ -30,6 +30,9 @@ const toCafe = (r) => r && ({
 // Every column except the logo bytes, which are only read by getLogo.
 const CAFE_COLS = 'id, name, target, secret_hash, owner_email, reward, color, logo_version, save_max, save_days, created_at';
 
+const SAVED_SQL = 'SELECT id, expires_at FROM saved_rewards WHERE pass_id = ? AND used_at IS NULL AND expires_at > ? ORDER BY expires_at, id';
+const toSaved = (rows) => rows.map((r) => ({ id: r.id, expiresAt: r.expires_at }));
+
 export function D1Store(db) {
   const one = (sql, ...args) => db.prepare(sql).bind(...args).first();
   const all = async (sql, ...args) => (await db.prepare(sql).bind(...args).all()).results;
@@ -38,6 +41,20 @@ export function D1Store(db) {
   return {
     // ---------- cafés ----------
     getCafe: async (id) => toCafe(await one(`SELECT ${CAFE_COLS} FROM cafes WHERE id = ?`, id)),
+    /**
+     * The café, if this session is live and belongs to its owner: one trip instead of two.
+     * Pushes the session's expiry out to renewTo (at most once a day), like sessionEmail.
+     */
+    cafeOfSession: async (hash, cafeId, now, renewTo) => {
+      const cols = CAFE_COLS.split(', ').map((c) => `c.${c}`).join(', ');
+      const row = await one(`SELECT ${cols}, s.expires_at AS session_expires FROM sessions s JOIN cafes c ON c.owner_email = s.email
+                             WHERE s.token_hash = ? AND s.expires_at > ? AND c.id = ?`, hash, now, cafeId);
+      if (!row) return null;
+      if (renewTo && renewTo - row.session_expires > 24 * 3600 * 1000) {
+        await run('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', renewTo, hash);
+      }
+      return toCafe(row);
+    },
     allCafes: async () => (await all(`SELECT ${CAFE_COLS} FROM cafes ORDER BY created_at`)).map(toCafe),
     cafesByOwner: async (email) => (await all(`SELECT ${CAFE_COLS} FROM cafes WHERE owner_email = ? ORDER BY created_at`, email)).map(toCafe),
     insertCafe: (c) => run(
@@ -73,6 +90,20 @@ export function D1Store(db) {
     getCard: async (cardId) => toCard(await one('SELECT * FROM cards WHERE card_id = ?', cardId)),
     findByShort: async (cafeId, short) => (await all(
       'SELECT * FROM cards WHERE cafe_id = ? AND substr(card_id, 1, 8) = ? AND redeemed = 0', cafeId, short)).map(toCard),
+    /**
+     * A card (by full ID, or by short code within a café) and its pass's saved rewards, in one trip.
+     * Returns { cards, saved }; more than one card means the short code is ambiguous.
+     */
+    cardWithSaved: async ({ cardId, short }, cafeId, now) => {
+      const where = cardId ? 'card_id = ?' : 'cafe_id = ? AND substr(card_id, 1, 8) = ? AND redeemed = 0';
+      const args = cardId ? [cardId] : [cafeId, short];
+      const [cards, saved] = await db.batch([
+        db.prepare(`SELECT * FROM cards WHERE ${where}`).bind(...args),
+        db.prepare(`SELECT id, expires_at FROM saved_rewards WHERE pass_id IN (SELECT pass_id FROM cards WHERE ${where})
+                    AND used_at IS NULL AND expires_at > ? ORDER BY expires_at, id`).bind(...args, now),
+      ]);
+      return { cards: cards.results.map(toCard), saved: toSaved(saved.results) };
+    },
     cardsOfCafe: async (cafeId) => (await all('SELECT * FROM cards WHERE cafe_id = ? ORDER BY last_stamp_at DESC', cafeId)).map(toCard),
     insertCard: (c) => run(
       'INSERT INTO cards (card_id, cafe_id, pass_id, count, redeemed, last_stamp_at, wallet) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -90,17 +121,20 @@ export function D1Store(db) {
 
     // ---------- saved rewards ----------
     /** A pass's rewards that are saved, unused and not expired, soonest to expire first. */
-    savedOfPass: async (passId, now) => (await all(
-      'SELECT id, expires_at FROM saved_rewards WHERE pass_id = ? AND used_at IS NULL AND expires_at > ? ORDER BY expires_at, id',
-      passId, now)).map((r) => ({ id: r.id, expiresAt: r.expires_at })),
+    savedOfPass: async (passId, now) => toSaved(await all(SAVED_SQL, passId, now)),
     savedOfCafe: async (cafeId) => (await all(
       'SELECT card_id, saved_at, expires_at, used_at FROM saved_rewards WHERE cafe_id = ?', cafeId))
       .map((r) => ({ cardId: r.card_id, savedAt: r.saved_at, expiresAt: r.expires_at, usedAt: r.used_at })),
-    /** Gives the saved reward that expires first. Returns true if one was used. */
-    useSaved: async (passId, now) => (await run(
-      `UPDATE saved_rewards SET used_at = ? WHERE used_at IS NULL AND id = (
-         SELECT id FROM saved_rewards WHERE pass_id = ? AND used_at IS NULL AND expires_at > ? ORDER BY expires_at, id LIMIT 1)`,
-      now, passId, now)).meta.changes === 1,
+    /** Gives the saved reward that expires first. Returns the pass's rewards still saved, or null if none was used. */
+    useSaved: async (passId, now) => {
+      const [upd, saved] = await db.batch([
+        db.prepare(`UPDATE saved_rewards SET used_at = ? WHERE used_at IS NULL AND id = (
+           SELECT id FROM saved_rewards WHERE pass_id = ? AND used_at IS NULL AND expires_at > ? ORDER BY expires_at, id LIMIT 1)`)
+          .bind(now, passId, now),
+        db.prepare(SAVED_SQL).bind(passId, now),
+      ]);
+      return upd.meta.changes === 1 ? toSaved(saved.results) : null;
+    },
 
     /** Adds a stamp only if nobody changed the card since it was read. Returns true if it did. */
     stampIf: async (card, newCount, now) => (await run(
@@ -109,7 +143,8 @@ export function D1Store(db) {
 
     /**
      * Fills the card (from its current count), marks it redeemed and adds the next card with the
-     * carried stamps, all or nothing. Returns true if it did. Refused if the card changed meanwhile.
+     * carried stamps, all or nothing. Returns the pass's saved rewards afterwards if it did, or null
+     * if it was refused because the card changed meanwhile.
      */
     completeAndCarry: async (old, fresh, target, now, save = null) => {
       const steps = [
@@ -128,20 +163,22 @@ export function D1Store(db) {
                                  AND EXISTS (SELECT 1 FROM cards WHERE card_id = ?)`)
           .bind(now, save.expiresAt, old.cardId, fresh.cardId));
       }
-      const [, ins] = await db.batch(steps);
-      return ins.meta.changes === 1;
+      steps.push(db.prepare(SAVED_SQL).bind(old.passId, now));
+      const res = await db.batch(steps);
+      return res[1].meta.changes === 1 ? toSaved(res[res.length - 1].results) : null;
     },
 
-    /** Marks a full card redeemed and adds the fresh card, all or nothing. Returns true if it did. */
-    redeemSwap: async (old, fresh, target) => {
-      const [ins] = await db.batch([
+    /** Marks a full card redeemed and adds the fresh card, all or nothing. Returns the pass's saved rewards if it did, else null. */
+    redeemSwap: async (old, fresh, target, now) => {
+      const [ins, , saved] = await db.batch([
         db.prepare(`INSERT INTO cards (card_id, cafe_id, pass_id, count, redeemed, last_stamp_at, wallet)
                     SELECT ?, cafe_id, pass_id, 0, 0, ?, wallet FROM cards WHERE card_id = ? AND redeemed = 0 AND count >= ?`)
           .bind(fresh.cardId, fresh.lastStampAt, old.cardId, target),
         db.prepare('UPDATE cards SET redeemed = 1 WHERE card_id = ? AND redeemed = 0 AND EXISTS (SELECT 1 FROM cards WHERE card_id = ?)')
           .bind(old.cardId, fresh.cardId),
+        db.prepare(SAVED_SQL).bind(old.passId, now),
       ]);
-      return ins.meta.changes === 1;
+      return ins.meta.changes === 1 ? toSaved(saved.results) : null;
     },
 
     // ---------- safe retries ----------
