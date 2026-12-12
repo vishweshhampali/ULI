@@ -3,6 +3,7 @@
 # Secrets are set with `npx wrangler secret put NAME` and never stored here:
 #   SA_KEY_JSON      Google service-account key JSON (Wallet)
 #   SERVICE_SECRET   only for the one-time import from Apps Script (can be deleted afterwards)
+#   APPLE_PASS_CERT, APPLE_PASS_KEY, APPLE_APNS_KEY, APPLE_AUTH_SECRET   iPhone passes (docs/apple-wallet-setup.md)
 #   ADMIN_EMAILS     comma-separated Google accounts that see service alerts on start.html
 #                    (a secret only so the operator's email is not in this public repo)
 name = "comeagain"
@@ -24,7 +25,7 @@ GOOGLE_CLIENT_ID = "668862993776-e2ppkh4b0co3bba5d2t41kbdvunv5dse.apps.googleuse
 directory = "../web"
 binding = "ASSETS"
 html_handling = "none"
-run_worker_first = ["/api", "/api/*", "/logo/*", "/internal/*"]
+run_worker_first = ["/api", "/api/*", "/logo/*", "/internal/*", "/apple/*"]
 
 [[d1_databases]]
 binding = "DB"

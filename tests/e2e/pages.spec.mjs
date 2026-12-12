@@ -339,6 +339,28 @@ test.describe('join page', () => {
     await expect(page.getByText('No device ID, IP address or location.')).toBeVisible();
   });
 
+  const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+
+  test('iPhone: Add to Apple Wallet when the service has it, and the join asks for an Apple pass', async ({ browser }) => {
+    const page = await (await browser.newContext({ userAgent: IPHONE })).newPage();
+    const requests = await mockApi(page, (b) => (b.action === 'cafeinfo' ? { ...INFO, apple: true } : { ok: true, link: 'http://localhost:4173/style.css?pkpass' }));
+    await page.goto('/join.html?c=cafe-a');
+    await page.getByRole('button', { name: 'Add to Apple Wallet' }).click();
+    await expect(page).toHaveURL(/pkpass$/);
+    expect(requests.filter((r) => r.action === 'join')).toEqual([{ action: 'join', cafe: 'cafe-a', wallet: 'apple' }]);
+  });
+
+  test('iPhone without Apple Wallet switched on: says it is coming, Android unchanged', async ({ browser, page }) => {
+    const iphone = await (await browser.newContext({ userAgent: IPHONE })).newPage();
+    await mockApi(iphone, () => ({ ...INFO, apple: false }));
+    await iphone.goto('/join.html?c=cafe-a');
+    await expect(iphone.getByText('Apple Wallet cards are coming soon')).toBeVisible();
+    await mockApi(page, () => ({ ...INFO, apple: true }));
+    await page.goto('/join.html?c=cafe-a');
+    await expect(page.getByRole('button', { name: 'Add to Google Wallet' })).toBeVisible();
+    await expect(page.getByText('Apple Wallet cards are coming soon')).toBeHidden();
+  });
+
   test('asks for nothing personal', async ({ page }) => {
     await page.goto('/join.html?c=cafe-a');
     await expect(page.locator('input, textarea, select')).toHaveCount(0);

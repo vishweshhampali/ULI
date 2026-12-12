@@ -251,3 +251,13 @@ Cloudflare Workers + D1 for the live backend.
 - Each API answer prints one line to the live log stream (`wrangler tail`) and carries a `Server-Timing` header: action, stamp count, save or not, result code, Cloudflare edge, cold start, step names with milliseconds. Never card codes, sessions, emails, IPs or request values. `[observability]` stays off, so Cloudflare stores none of it.
 - The stamp page shows "Scan check: X s (server Y s) · Stamp: …" under the result while the header is present: the wait on the phone versus the work on the server. Set `TIMING = "0"` to turn all of it off.
 - Same day, the owner asked to record everything, since none of it is personal: Workers Logs are on (`[observability]`), storing only what our code prints (the timing lines and error stacks). `invocation_logs = false` keeps Cloudflare's automatic per-request log off, because that one holds request details such as the visitor's address and location. View: Cloudflare dashboard → Workers → comeagain → Logs. The privacy page says so.
+
+## Apple Wallet (iPhone passes), built but switched off (2026-12-12)
+- The owner approved storing what Apple's update system needs, for iPhone passes only: the Apple device library ID and push token per pass (`apple_devices`), plus `apple_passes` (which passes are Apple ones, last change time). Deleted on Wallet unregister, card removal or café close. Privacy page updated. Everything else still keeps no device IDs.
+- `AppleWalletProvider` (worker/src/apple.js) has the same interface as the Google one; `cards.wallet` ('google' / 'apple', copied to each fresh card) routes every wallet call (`walletOf`), so no extra query per stamp.
+- The .pkpass is built on the Worker without libraries: our own stored zip (zip.js) and a detached CMS SignedData made with Web Crypto (der.js), carrying Apple's WWDR G4 certificate (public, in the repo). Tests verify the signature with OpenSSL.
+- The pass's web-service secret is HMAC(APPLE_AUTH_SECRET, passId): nothing extra stored.
+- Updates: after a change, an empty silent push (APNs token auth, ES256 JWT, topic = Pass Type ID). No changeMessage, so never a visible notification. Checked that Workers' fetch reaches APNs over HTTP/2 (a probe got Apple's "MissingProviderToken"). Tokens Apple reports as gone are deleted.
+- A café design change only marks its iPhone passes as changed (no push to every device: subrequest limits). Each pass shows the new design at its next update.
+- Off until all seven APPLE_* settings exist (docs/apple-wallet-setup.md); the join page then offers Add to Apple Wallet on iPhones. Marketing pages keep saying "on the way" until it is tested on a real iPhone.
+- JPEG café logos fall back to the Comeagain logo on iPhone passes (Apple takes PNG only).

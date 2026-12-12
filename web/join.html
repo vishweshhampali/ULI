@@ -6,18 +6,20 @@
 <title>Get your stamp card</title>
 <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<style>button.apple { background: #000; color: #fff; }</style>
 </head>
 <body>
 <div class="brandhead"><div id="logo" class="initial">☕</div></div>
 <h1 id="title" style="text-align:center">Get your stamp card</h1>
 <p id="offer" class="offer"></p>
-<p style="text-align:center">Collect stamps in Google Wallet. No app, no sign-up, no name or email.</p>
+<p style="text-align:center">Collect stamps in <span class="walletName">Google Wallet</span>. No app, no sign-up, no name or email.</p>
 <div id="already" class="hidden">
   <div class="msg ok">You already have a stamp card for this café on this phone.</div>
-  <p>Open <strong>Google Wallet</strong> and show the card at the counter. Stamps go on that card.</p>
+  <p>Open <strong class="walletName">Google Wallet</strong> and show the card at the counter. Stamps go on that card.</p>
   <button id="another" class="secondary">I deleted or lost it: get a new card</button>
 </div>
 <button id="add" class="big">Add to Google Wallet</button>
+<p id="iphoneSoon" class="muted hidden" style="text-align:center">On iPhone, Apple Wallet cards are coming soon. Google Wallet cards work on Android phones.</p>
 <div id="msg" class="msg hidden"></div>
 <p class="muted">We keep only a random card number, your stamp count and the date of your last stamp.
 Nothing that says who you are. <a href="privacy.html">Privacy</a></p>
@@ -32,6 +34,17 @@ const btn = document.getElementById('add');
 const msg = document.getElementById('msg');
 const show = (text) => { msg.textContent = text; msg.className = 'msg bad'; };
 
+// iPhones (and iPads, which can say they are Macs) get Apple Wallet, when the service has it switched on.
+const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let wallet = 'google';
+const label = () => (wallet === 'apple' ? 'Add to Apple Wallet' : 'Add to Google Wallet');
+function useWallet(w) {
+  wallet = w;
+  btn.textContent = label();
+  btn.classList.toggle('apple', w === 'apple');
+  for (const el of document.querySelectorAll('.walletName')) el.textContent = w === 'apple' ? 'Apple Wallet' : 'Google Wallet';
+}
+
 const errors = {
   unknown_cafe: 'This QR code is not set up. Please ask staff.',
   busy: 'Lots of people joining right now. Please try again in a minute.',
@@ -43,6 +56,8 @@ if (cafe) {
   call({ action: 'cafeinfo', cafe }).then((res) => {
     if (!res.ok) { if (res.error === 'unknown_cafe') { btn.disabled = true; show(errors.unknown_cafe); } return; }
     const c = res.cafe;
+    if (isApple && res.apple) useWallet('apple');
+    else if (isApple) document.getElementById('iphoneSoon').classList.remove('hidden');
     applyTheme(c.color);
     document.title = `${c.name} stamp card`;
     document.getElementById('title').textContent = `${c.name} stamp card`;
@@ -79,7 +94,7 @@ document.getElementById('another').addEventListener('click', () => {
 btn.addEventListener('click', async () => {
   btn.disabled = true;
   btn.textContent = 'Creating your card…';
-  const res = await call({ action: 'join', cafe });
+  const res = await call({ action: 'join', cafe, ...(wallet === 'apple' ? { wallet: 'apple' } : {}) });
   if (res.ok && res.link) {
     localStorage.setItem(seenKey, String(Date.now()));
     location.href = res.link;
@@ -87,7 +102,7 @@ btn.addEventListener('click', async () => {
   }
   show(errors[res.error] || 'Something went wrong. Please try again.');
   btn.disabled = false;
-  btn.textContent = 'Add to Google Wallet';
+  btn.textContent = label();
 });
 </script>
 </body>

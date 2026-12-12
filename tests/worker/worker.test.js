@@ -263,7 +263,7 @@ describe('café branding', () => {
   it('the public café info shows branding and nothing about the owner', async () => {
     const r = await signupWith({ reward: 'Free coffee' });
     const info = await s.call({ action: 'cafeinfo', cafe: r.cafe.id });
-    expect(info).toEqual({ ok: true, cafe: { id: r.cafe.id, name: 'Bean Bar', target: 8, reward: 'Free coffee', color: '#5b3a29', logoUrl: null, saveMax: 3, saveDays: 30 } });
+    expect(info).toEqual({ ok: true, cafe: { id: r.cafe.id, name: 'Bean Bar', target: 8, reward: 'Free coffee', color: '#5b3a29', logoUrl: null, saveMax: 3, saveDays: 30 }, apple: false });
     expect(JSON.stringify(info)).not.toContain(OWNER);
     expect(await s.call({ action: 'cafeinfo', cafe: 'nope' })).toEqual({ ok: false, error: 'unknown_cafe' });
   });
@@ -286,7 +286,8 @@ describe('join', () => {
     const { res } = await s.join(cafe.cafe.id);
     expect(res).toEqual({ ok: true, link: 'https://pay.google.com/gp/v/save/x' });
     const [card] = rows(s, 'SELECT * FROM cards');
-    expect(Object.keys(card)).toEqual(['card_id', 'cafe_id', 'pass_id', 'count', 'redeemed', 'last_stamp_at']);
+    expect(Object.keys(card)).toEqual(['card_id', 'cafe_id', 'pass_id', 'count', 'redeemed', 'last_stamp_at', 'wallet']); // wallet: which app holds the pass, nothing about the person
+    expect(card.wallet).toBe('google');
     expect(card.card_id).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
   });
 

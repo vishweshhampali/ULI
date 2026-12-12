@@ -10,6 +10,7 @@ const toCard = (r) => r && ({
   count: r.count,
   redeemed: !!r.redeemed,
   lastStampAt: r.last_stamp_at,
+  wallet: r.wallet || 'google',
 });
 
 const toCafe = (r) => r && ({
@@ -48,6 +49,8 @@ export function D1Store(db) {
       const [cards] = await db.batch([
         db.prepare('DELETE FROM cards WHERE cafe_id = ?').bind(id),
         db.prepare('DELETE FROM saved_rewards WHERE cafe_id = ?').bind(id),
+        db.prepare('DELETE FROM apple_devices WHERE pass_id IN (SELECT pass_id FROM apple_passes WHERE cafe_id = ?)').bind(id),
+        db.prepare('DELETE FROM apple_passes WHERE cafe_id = ?').bind(id),
         db.prepare('DELETE FROM cafes WHERE id = ?').bind(id),
       ]);
       return cards.meta.changes;
@@ -72,13 +75,15 @@ export function D1Store(db) {
       'SELECT * FROM cards WHERE cafe_id = ? AND substr(card_id, 1, 8) = ? AND redeemed = 0', cafeId, short)).map(toCard),
     cardsOfCafe: async (cafeId) => (await all('SELECT * FROM cards WHERE cafe_id = ? ORDER BY last_stamp_at DESC', cafeId)).map(toCard),
     insertCard: (c) => run(
-      'INSERT INTO cards (card_id, cafe_id, pass_id, count, redeemed, last_stamp_at) VALUES (?, ?, ?, ?, ?, ?)',
-      c.cardId, c.cafeId, c.passId, c.count, c.redeemed ? 1 : 0, c.lastStampAt),
+      'INSERT INTO cards (card_id, cafe_id, pass_id, count, redeemed, last_stamp_at, wallet) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      c.cardId, c.cafeId, c.passId, c.count, c.redeemed ? 1 : 0, c.lastStampAt, c.wallet || 'google'),
     deleteCard: (cardId) => run('DELETE FROM cards WHERE card_id = ?', cardId),
     removePass: async (passId) => {
       const [cards] = await db.batch([
         db.prepare('DELETE FROM cards WHERE pass_id = ?').bind(passId),
         db.prepare('DELETE FROM saved_rewards WHERE pass_id = ?').bind(passId),
+        db.prepare('DELETE FROM apple_devices WHERE pass_id = ?').bind(passId),
+        db.prepare('DELETE FROM apple_passes WHERE pass_id = ?').bind(passId),
       ]);
       return cards.meta.changes;
     },
@@ -111,8 +116,8 @@ export function D1Store(db) {
         db.prepare('UPDATE cards SET count = ?, last_stamp_at = ?, redeemed = 1 WHERE card_id = ? AND count = ? AND redeemed = 0')
           .bind(target, now, old.cardId, old.count),
         // Only if the update above just happened: the old card is redeemed at `now` and its pass has no active card.
-        db.prepare(`INSERT INTO cards (card_id, cafe_id, pass_id, count, redeemed, last_stamp_at)
-                    SELECT ?, cafe_id, pass_id, ?, 0, ? FROM cards c WHERE card_id = ? AND redeemed = 1 AND last_stamp_at = ?
+        db.prepare(`INSERT INTO cards (card_id, cafe_id, pass_id, count, redeemed, last_stamp_at, wallet)
+                    SELECT ?, cafe_id, pass_id, ?, 0, ?, wallet FROM cards c WHERE card_id = ? AND redeemed = 1 AND last_stamp_at = ?
                       AND NOT EXISTS (SELECT 1 FROM cards a WHERE a.pass_id = c.pass_id AND a.redeemed = 0)`)
           .bind(fresh.cardId, fresh.count, fresh.lastStampAt, old.cardId, now),
       ];
@@ -130,8 +135,8 @@ export function D1Store(db) {
     /** Marks a full card redeemed and adds the fresh card, all or nothing. Returns true if it did. */
     redeemSwap: async (old, fresh, target) => {
       const [ins] = await db.batch([
-        db.prepare(`INSERT INTO cards (card_id, cafe_id, pass_id, count, redeemed, last_stamp_at)
-                    SELECT ?, cafe_id, pass_id, 0, 0, ? FROM cards WHERE card_id = ? AND redeemed = 0 AND count >= ?`)
+        db.prepare(`INSERT INTO cards (card_id, cafe_id, pass_id, count, redeemed, last_stamp_at, wallet)
+                    SELECT ?, cafe_id, pass_id, 0, 0, ?, wallet FROM cards WHERE card_id = ? AND redeemed = 0 AND count >= ?`)
           .bind(fresh.cardId, fresh.lastStampAt, old.cardId, target),
         db.prepare('UPDATE cards SET redeemed = 1 WHERE card_id = ? AND redeemed = 0 AND EXISTS (SELECT 1 FROM cards WHERE card_id = ?)')
           .bind(old.cardId, fresh.cardId),
@@ -177,6 +182,45 @@ export function D1Store(db) {
       return true;
     },
     recentAlerts: (since) => all('SELECT kind, subject, body, created_at AS createdAt FROM alerts WHERE created_at > ? ORDER BY id DESC LIMIT 50', since),
+
+    // ---------- Apple Wallet (iPhone passes) ----------
+    addApplePass: (passId, cafeId, now) => run(
+      'INSERT INTO apple_passes (pass_id, cafe_id, updated_at) VALUES (?, ?, ?) ON CONFLICT(pass_id) DO NOTHING', passId, cafeId, now),
+    deleteApplePass: (passId) => run('DELETE FROM apple_passes WHERE pass_id = ?', passId),
+    /** Marks the pass changed and returns the push tokens of the devices that hold it (one round trip). */
+    touchApplePass: async (passId, now) => {
+      const [, rows] = await db.batch([
+        db.prepare('UPDATE apple_passes SET updated_at = MAX(updated_at + 1, ?) WHERE pass_id = ?').bind(now, passId),
+        db.prepare('SELECT push_token FROM apple_devices WHERE pass_id = ?').bind(passId),
+      ]);
+      return (rows.results || []).map((r) => r.push_token);
+    },
+    /** A café's design changed: all its iPhone passes count as changed. */
+    touchApplePassesOfCafe: (cafeId, now) => run('UPDATE apple_passes SET updated_at = MAX(updated_at + 1, ?) WHERE cafe_id = ?', now, cafeId),
+    /** What an iPhone pass shows right now: its active card and when the pass last changed. */
+    applePass: async (passId) => {
+      const r = await one(`SELECT a.updated_at AS pass_updated_at, c.* FROM apple_passes a
+                           JOIN cards c ON c.pass_id = a.pass_id AND c.redeemed = 0 WHERE a.pass_id = ?`, passId);
+      return r && { card: toCard(r), updatedAt: r.pass_updated_at };
+    },
+    /** Returns 'new' or 'existing'; null if there is no such pass. */
+    registerAppleDevice: async (deviceId, passId, pushToken, now) => {
+      const [ins] = await db.batch([
+        db.prepare(`INSERT INTO apple_devices (device_id, pass_id, push_token, created_at)
+                    SELECT ?, pass_id, ?, ? FROM apple_passes WHERE pass_id = ? ON CONFLICT(device_id, pass_id) DO NOTHING`)
+          .bind(deviceId, pushToken, now, passId),
+        db.prepare('UPDATE apple_devices SET push_token = ? WHERE device_id = ? AND pass_id = ?').bind(pushToken, deviceId, passId),
+      ]);
+      if (ins.meta.changes === 1) return 'new';
+      return (await one('SELECT 1 AS x FROM apple_devices WHERE device_id = ? AND pass_id = ?', deviceId, passId)) ? 'existing' : null;
+    },
+    unregisterAppleDevice: async (deviceId, passId) => (await run(
+      'DELETE FROM apple_devices WHERE device_id = ? AND pass_id = ?', deviceId, passId)).meta.changes,
+    /** Passes on this device that changed after `since` (ms), with the newest change time. */
+    applePassesUpdatedSince: (deviceId, since) => all(`SELECT a.pass_id AS passId, a.updated_at AS updatedAt
+      FROM apple_devices d JOIN apple_passes a ON a.pass_id = d.pass_id WHERE d.device_id = ? AND a.updated_at > ?`, deviceId, since),
+    /** Apple said this push token is no longer valid. */
+    dropApplePushToken: (pushToken) => run('DELETE FROM apple_devices WHERE push_token = ?', pushToken),
 
     // ---------- housekeeping (hourly) ----------
     cleanup: async (now) => {

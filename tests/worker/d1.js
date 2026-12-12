@@ -15,7 +15,8 @@ export function fakeD1() {
     first: async () => db.prepare(sql).get(...args) ?? null,
     all: async () => ({ results: db.prepare(sql).all(...args) }),
     run: async () => {
-      if (/\bRETURNING\b/i.test(sql)) { const rows = db.prepare(sql).all(...args); return { meta: { changes: rows.length }, results: rows }; }
+      // Like D1, run() on a query (SELECT or RETURNING) also gives its rows (batches use run()).
+      if (/\bRETURNING\b/i.test(sql) || /^\s*SELECT\b/i.test(sql)) { const rows = db.prepare(sql).all(...args); return { meta: { changes: rows.length }, results: rows }; }
       const r = db.prepare(sql).run(...args);
       return { meta: { changes: Number(r.changes) } };
     },

@@ -148,7 +148,12 @@ async function walletCall(deps, name, fn) {
 
 // ---------- customers ----------
 
+/** The wallet a card lives in: Apple Wallet (iPhone) or Google Wallet. Every wallet call goes through it. */
+const walletOf = (card, deps) => (card.wallet === 'apple' ? deps.apple : deps.wallet);
+
 async function join(body, deps) {
+  const apple = body.wallet === 'apple';
+  if (apple && !deps.apple) return { ok: false, error: 'no_apple' };
   const cafe = await deps.store.getCafe(String(body.cafe || ''));
   if (!cafe) return { ok: false, error: 'unknown_cafe' };
   const now = deps.now();
@@ -163,12 +168,13 @@ async function join(body, deps) {
     await alert(deps, `hour:${cafe.id}`, `Unusual number of new cards at ${cafe.id}`,
       `${perHour} new cards were created for "${cafe.id}" within one hour. A normal café sees a handful.`);
   }
-  const card = { cardId: deps.newId(), cafeId: cafe.id, passId: deps.newId(), count: 0, redeemed: false, lastStampAt: now };
+  const card = { cardId: deps.newId(), cafeId: cafe.id, passId: deps.newId(), count: 0, redeemed: false, lastStampAt: now, wallet: apple ? 'apple' : 'google' };
   await deps.store.insertCard(card);
   let link;
-  const ok = await walletCall(deps, 'createSaveLink', async () => { link = await deps.wallet.createSaveLink(card, branded(cafe, deps)); });
+  const ok = await walletCall(deps, 'createSaveLink', async () => { link = await walletOf(card, deps).createSaveLink(card, branded(cafe, deps)); });
   if (!ok) {
     await deps.store.deleteCard(card.cardId);
+    if (apple) await deps.store.deleteApplePass(card.passId);
     return { ok: false, error: 'wallet_error' };
   }
   return { ok: true, link };
@@ -249,10 +255,10 @@ async function saveReward(body, deps) {
     const now = deps.now();
     if (!canSave(cafe, await deps.store.savedOfPass(old.passId, now))) return { ok: false, error: 'save_full' };
     const save = { expiresAt: now + cafe.saveDays * DAY_MS };
-    const fresh = { cardId: deps.newId(), cafeId: cafe.id, passId: old.passId, count: 0, redeemed: false, lastStampAt: now };
+    const fresh = { cardId: deps.newId(), cafeId: cafe.id, passId: old.passId, count: 0, redeemed: false, lastStampAt: now, wallet: old.wallet };
     if (!(await deps.store.completeAndCarry(old, fresh, cafe.target, now, save))) return { ok: false, error: 'redeemed' };
     const saved = await deps.store.savedOfPass(old.passId, now);
-    const synced = await walletCall(deps, 'markRedeemed', () => deps.wallet.markRedeemed({ ...old, redeemed: true }, { ...fresh, saved }, branded(cafe, deps)));
+    const synced = await walletCall(deps, 'markRedeemed', () => walletOf(old, deps).markRedeemed({ ...old, redeemed: true }, { ...fresh, saved }, branded(cafe, deps)));
     return { ok: true, card: cardView(fresh, cafe), rewardSaved: true, savedUntil: save.expiresAt, reward: branded(cafe, deps).reward, ...passInfo(saved, cafe), walletSynced: synced };
   });
 }
@@ -273,7 +279,7 @@ async function useReward(body, deps) {
     const now = deps.now();
     if (!(await deps.store.useSaved(card.passId, now))) return { ok: false, error: 'no_saved' };
     const saved = await deps.store.savedOfPass(card.passId, now);
-    const synced = await walletCall(deps, 'updateCount', () => deps.wallet.updateCount({ ...card, saved }, branded(cafe, deps)));
+    const synced = await walletCall(deps, 'updateCount', () => walletOf(card, deps).updateCount({ ...card, saved }, branded(cafe, deps)));
     return { ok: true, card: cardView(card, cafe), rewardUsed: true, reward: branded(cafe, deps).reward, ...passInfo(saved, cafe), walletSynced: synced };
   });
 }
@@ -302,10 +308,10 @@ async function stamp(body, deps) {
         if (saveMode && !canSave(cafe, await deps.store.savedOfPass(card.passId, now))) return { ok: false, error: 'save_full' };
         const save = saveMode ? { expiresAt: now + cafe.saveDays * DAY_MS } : null;
         const full = { ...card, count: d.count, redeemed: true, lastStampAt: now };
-        const fresh = { cardId: deps.newId(), cafeId: cafe.id, passId: card.passId, count: d.carry, redeemed: false, lastStampAt: now };
+        const fresh = { cardId: deps.newId(), cafeId: cafe.id, passId: card.passId, count: d.carry, redeemed: false, lastStampAt: now, wallet: card.wallet };
         if (!(await deps.store.completeAndCarry(card, fresh, cafe.target, now, save))) continue;
         const saved = await deps.store.savedOfPass(card.passId, now);
-        const synced = await walletCall(deps, 'markRedeemed', () => deps.wallet.markRedeemed(full, { ...fresh, saved }, branded(cafe, deps)));
+        const synced = await walletCall(deps, 'markRedeemed', () => walletOf(card, deps).markRedeemed(full, { ...fresh, saved }, branded(cafe, deps)));
         return {
           ok: true, card: cardView(fresh, cafe), added, carried: d.carry, reward,
           ...(save ? { rewardSaved: true, savedUntil: save.expiresAt } : { rewardGiven: true }),
@@ -315,7 +321,7 @@ async function stamp(body, deps) {
       if (!(await deps.store.stampIf(card, d.count, now))) continue; // changed under us: read again
       const updated = { ...card, count: d.count, lastStampAt: now };
       const saved = await deps.store.savedOfPass(card.passId, now);
-      const synced = await walletCall(deps, 'updateCount', () => deps.wallet.updateCount({ ...updated, saved }, branded(cafe, deps)));
+      const synced = await walletCall(deps, 'updateCount', () => walletOf(card, deps).updateCount({ ...updated, saved }, branded(cafe, deps)));
       return { ok: true, card: cardView(updated, cafe), added, reward, ...passInfo(saved, cafe), walletSynced: synced };
     }
     return { ok: false, error: 'in_progress' };
@@ -335,10 +341,10 @@ async function redeem(body, deps) {
     const d = decideRedeem(old, cafe.id, cafe.target);
     if (!d.ok) return d;
     // Same wallet pass, new card ID and barcode: an old screenshot is refused from now on.
-    const fresh = { cardId: deps.newId(), cafeId: cafe.id, passId: old.passId, count: 0, redeemed: false, lastStampAt: deps.now() };
+    const fresh = { cardId: deps.newId(), cafeId: cafe.id, passId: old.passId, count: 0, redeemed: false, lastStampAt: deps.now(), wallet: old.wallet };
     if (!(await deps.store.redeemSwap(old, fresh, cafe.target))) return { ok: false, error: 'redeemed' };
     const saved = await deps.store.savedOfPass(old.passId, deps.now());
-    const synced = await walletCall(deps, 'markRedeemed', () => deps.wallet.markRedeemed({ ...old, redeemed: true }, { ...fresh, saved }, branded(cafe, deps)));
+    const synced = await walletCall(deps, 'markRedeemed', () => walletOf(old, deps).markRedeemed({ ...old, redeemed: true }, { ...fresh, saved }, branded(cafe, deps)));
     return { ok: true, card: cardView(fresh, cafe), ...passInfo(saved, cafe), walletSynced: synced };
   });
 }
@@ -394,7 +400,7 @@ const logoUrlOf = (cafe, deps) => (cafe.logoVersion > 0 && deps.config.publicBas
   ? `${deps.config.publicBase}/logo/${cafe.id}.png?v=${cafe.logoVersion}` : null);
 
 /** What the wallet provider and pages need: defaults filled in, logo link added. */
-const branded = (cafe, deps) => ({
+export const branded = (cafe, deps) => ({
   ...cafe,
   reward: cafe.reward || DEFAULT_REWARD,
   color: cafe.color || DEFAULT_COLOR,
@@ -451,7 +457,7 @@ function brandingOf(body) {
 async function cafeInfo(body, deps) {
   const cafe = await deps.store.getCafe(String(body.cafe || ''));
   if (!cafe) return { ok: false, error: 'unknown_cafe' };
-  return { ok: true, cafe: ownerView(cafe, deps) };
+  return { ok: true, cafe: ownerView(cafe, deps), apple: !!deps.apple };
 }
 
 function cleanName(name) {
@@ -584,6 +590,8 @@ async function updateCafe(body, deps) {
   if (logo) next.logoVersion = await deps.store.setLogo(cafe.id, logo);
   // The pass design is shared by every card, so all passes show the change.
   const synced = await walletCall(deps, 'setupCafe', () => deps.wallet.setupCafe(branded(next, deps)));
+  // iPhone passes pick up the new design the next time each one updates.
+  if (deps.apple) await walletCall(deps, 'setupCafe', () => deps.apple.setupCafe(branded(next, deps)));
   return { ok: true, cafe: ownerView(next, deps), walletSynced: synced };
 }
 

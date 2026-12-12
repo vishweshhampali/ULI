@@ -21,10 +21,16 @@ We never ask for your name, email or phone number.</p>
 <ul>
   <li>a random card number (it is not made from anything about you or your phone),</li>
   <li>which café the card belongs to,</li>
-  <li>a random number for the pass in your Google Wallet,</li>
+  <li>a random number for the pass in your wallet, and which wallet it is (Google Wallet or Apple Wallet),</li>
   <li>how many stamps the card has, and whether its reward was given,</li>
   <li>the date and time of the last stamp.</li>
 </ul>
+<h3>iPhone (Apple Wallet) cards only</h3>
+<p>Apple lets a card in Apple Wallet update itself only through Apple's own update system. So for an Apple Wallet card we also keep
+what that system needs: the <strong>device library ID</strong> and <strong>push token</strong> that Apple Wallet sends us when you add the card.
+Both are random values made by Apple; they don't contain your name, phone number, Apple ID or location.
+We use them only to tell your Wallet "this card changed" after a stamp, silently. We delete them when you remove the card from Apple Wallet
+(your iPhone tells us), when the café removes your card, or when the café closes. Google Wallet cards need none of this.</p>
 <p>If you save a reward for later, we also keep when it was saved, when it runs out and when it was used.</p>
 <p>When you collect a reward, your card starts again with a new number. The finished card's row
 stays, so the café can see how many stamps and rewards it has given in total.</p>
@@ -32,7 +38,7 @@ stays, so the café can see how many stamps and rewards it has given in total.</
 <h2>What we don't keep</h2>
 <ul>
   <li>No name, email, phone number or photo.</li>
-  <li>No device ID, IP address or location.</li>
+  <li>No device ID, IP address or location (except the Apple Wallet values above, for iPhone cards).</li>
   <li>No list of your visits: only the count and the last stamp time.</li>
   <li>No purchase amounts or what you bought.</li>
   <li>No analytics, trackers or advertising.</li>
@@ -50,6 +56,7 @@ Nothing in that list says who you are.</p>
 <h2>Other services involved</h2>
 <ul>
   <li><strong>Google Wallet</strong> stores the pass on your phone. Google's own privacy policy covers your Wallet.</li>
+  <li><strong>Apple Wallet</strong> stores iPhone passes, and Apple's push service delivers the silent "card changed" signal. Apple's own privacy policy covers your Wallet.</li>
   <li><strong>Cloudflare</strong> runs the stamp card service and stores the card rows in its database (Cloudflare D1).</li>
   <li>The same <strong>Cloudflare</strong> service also serves these web pages. Like any web host, it may keep standard access logs.</li>
   <li>To keep the service fast, our server records how long each step of a request took (for example "database 150 ms"), which kind of request it was and whether it worked.

@@ -12,6 +12,8 @@
 import { handleRequest, base32Encode } from './core.js';
 import { D1Store } from './store.js';
 import { GoogleWalletProvider } from './wallet.js';
+import { AppleWalletProvider, appleConfigured } from './apple.js';
+import { appleService } from './apple-service.js';
 import { sha256Hex, randomBytes, verifyGoogleIdToken } from './google.js';
 
 /**
@@ -34,7 +36,10 @@ function makeTimer() {
   // Every Google call, named by host and the kind of object, never its ID.
   const wrapFetch = (f) => (url, init = {}) => {
     const u = new URL(String(url));
-    const kind = u.hostname.startsWith('oauth2') ? 'token' : (u.pathname.split('/')[3] || u.pathname.split('/')[1] || '');
+    // Google: the object kind (loyaltyObject, ...). Apple push: just "apns" (the path holds the device's push token).
+    const kind = u.hostname.endsWith('push.apple.com') ? 'apns'
+      : u.hostname.startsWith('oauth2') ? 'token'
+        : /^[A-Za-z]+$/.test(u.pathname.split('/')[3] || '') ? u.pathname.split('/')[3] : 'other';
     return time(`google.${(init.method || 'GET').toUpperCase()}.${kind}`, () => f(url, init));
   };
   const total = () => Date.now() - t0;
@@ -42,26 +47,55 @@ function makeTimer() {
   return { time, wrapStore, wrapFetch, steps, total, header };
 }
 
-const MAX_BODY = 300 * 1024; // room for a logo (at most 200 KB, sent as base64)
+const MAX_BODY = 300 * 1024;
+
+// Static pictures for Apple passes (logo, stamp grids), read from the site's own files, kept per instance.
+const assetCache = new Map();
+async function assetBytes(env, path) {
+  if (assetCache.has(path)) return assetCache.get(path);
+  const res = await env.ASSETS.fetch(new Request(`https://assets.local${path}`));
+  if (!res.ok) throw new Error(`asset ${path} ${res.status}`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (assetCache.size < 200) assetCache.set(path, bytes);
+  return bytes;
+}
+
+const logTiming = (timer, fields) => console.log(JSON.stringify({ ...fields, totalMs: timer.total(), steps: timer.steps.map(([n, ms]) => `${n} ${ms}`) })); // room for a logo (at most 200 KB, sent as base64)
 
 export function makeDeps(env, overrides = {}, publicBase = '', timer = null) {
   const pages = (env.PAGES_BASE || '').replace(/\/$/, '');
-  const store = D1Store(env.DB);
+  const raw = D1Store(env.DB);
+  const store = timer ? timer.wrapStore(raw) : raw;
+  const timedFetch = timer ? timer.wrapFetch(fetch) : fetch;
   return {
-    store: timer ? timer.wrapStore(store) : store,
+    store,
+    // iPhone passes: on only when every Apple setting is present (see docs/apple-wallet-setup.md).
+    apple: overrides.apple !== undefined ? overrides.apple : appleConfigured(env) ? AppleWalletProvider({
+      passTypeId: env.APPLE_PASS_TYPE_ID,
+      teamId: env.APPLE_TEAM_ID,
+      passCertPem: env.APPLE_PASS_CERT,
+      passKeyPem: env.APPLE_PASS_KEY,
+      apnsKeyPem: env.APPLE_APNS_KEY,
+      apnsKeyId: env.APPLE_APNS_KEY_ID,
+      authSecret: env.APPLE_AUTH_SECRET,
+      publicBase: pages || publicBase,
+      store,
+      assets: (path) => assetBytes(env, path),
+      fetchFn: timedFetch,
+    }) : null,
     wallet: overrides.wallet || GoogleWalletProvider({
       issuerId: env.ISSUER_ID,
       saKeyJson: env.SA_KEY_JSON,
       logoUrl: env.LOGO_URL || `${pages}/assets/logo.png`,
       gridBaseUrl: pages ? `${pages}/assets/grid` : null,
-      ...(timer ? { fetchFn: timer.wrapFetch(fetch) } : {}),
+      fetchFn: timedFetch,
     }),
     now: () => Date.now(),
     newId: () => base32Encode(randomBytes(16)),
     newSecret: () => base32Encode(randomBytes(20)),
     sha256Hex,
     verifyIdToken: (token, nonce) => verifyGoogleIdToken(token, nonce, { clientId: env.GOOGLE_CLIENT_ID }),
-    config: { publicBase, adminEmails: (env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean) },
+    config: { publicBase, applePassTypeId: env.APPLE_PASS_TYPE_ID, adminEmails: (env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean) },
     ...overrides,
   };
 }
@@ -126,6 +160,13 @@ export default {
         return new Response(bytes, { headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=31536000, immutable', 'Access-Control-Allow-Origin': '*' } });
       }
 
+      // Apple Wallet's web service for iPhone passes.
+      if (url.pathname.startsWith('/apple/')) {
+        const { name, response } = await appleService(req, url, deps);
+        if (timer) logTiming(timer, { timing: name, status: response.status, edge: req.cf?.colo || '?', cold });
+        return response;
+      }
+
       // Pages are static assets. Requests reach this code only when no file matches,
       // so "/" is answered with the landing page here.
       // POST / is the API's old address: pages opened before the move still use it.
@@ -147,10 +188,7 @@ export default {
       if (timer) {
         const action = /^[a-z]{1,20}$/.test(String(body.action)) ? body.action : 'other';
         const extra = action === 'stamp' ? { stamps: Number.isInteger(body.stamps) ? body.stamps : 1, save: body.reward === 'save' } : {};
-        console.log(JSON.stringify({
-          timing: action, ...extra, result: answer.ok ? 'ok' : String(answer.error), edge: req.cf?.colo || '?', cold,
-          totalMs: timer.total(), steps: timer.steps.map(([n, ms]) => `${n} ${ms}`),
-        }));
+        logTiming(timer, { timing: action, ...extra, result: answer.ok ? 'ok' : String(answer.error), edge: req.cf?.colo || '?', cold });
         headers['Server-Timing'] = timer.header();
         headers['Access-Control-Expose-Headers'] = 'Server-Timing';
       }
