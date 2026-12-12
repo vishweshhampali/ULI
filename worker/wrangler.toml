@@ -35,5 +35,12 @@ migrations_dir = "migrations"
 [triggers]
 crons = ["17 * * * *"]   # hourly housekeeping (old retry IDs, counters, alerts over 30 days)
 
+# Stored logs: only what our code prints (timing lines: step names and ms; error stacks). Never request values.
+# Cloudflare's automatic per-request log is off: it would hold request details such as the visitor's address.
 [observability]
-enabled = false   # no request logs kept by Cloudflare beyond errors we print
+enabled = true
+
+[observability.logs]
+enabled = true
+invocation_logs = false
+head_sampling_rate = 1

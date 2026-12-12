@@ -52,6 +52,8 @@ Nothing in that list says who you are.</p>
   <li><strong>Google Wallet</strong> stores the pass on your phone. Google's own privacy policy covers your Wallet.</li>
   <li><strong>Cloudflare</strong> runs the stamp card service and stores the card rows in its database (Cloudflare D1).</li>
   <li>The same <strong>Cloudflare</strong> service also serves these web pages. Like any web host, it may keep standard access logs.</li>
+  <li>To keep the service fast, our server records how long each step of a request took (for example "database 150 ms"), which kind of request it was and whether it worked.
+    These records contain no card codes, names, emails, addresses or device details, and Cloudflare keeps them for a few days.</li>
 </ul>
 
 <h2>For café owners</h2>
