@@ -7,7 +7,7 @@
  *   cron (hourly)     housekeeping
  *
  * Bindings (wrangler.toml / secrets): DB, ISSUER_ID, SA_KEY_JSON*, SERVICE_SECRET*,
- * GOOGLE_CLIENT_ID, PAGES_BASE, ALLOWED_ORIGINS, ADMIN_EMAILS.   (* = secret, never in the repo)
+ * GOOGLE_CLIENT_ID, PAGES_BASE, ALLOWED_ORIGINS (optional; none set: same-origin only), ADMIN_EMAILS.   (* = secret, never in the repo)
  */
 import { handleRequest, base32Encode } from './core.js';
 import { D1Store } from './store.js';

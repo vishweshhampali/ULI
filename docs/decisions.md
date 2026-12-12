@@ -261,3 +261,8 @@ Cloudflare Workers + D1 for the live backend.
 - A café design change only marks its iPhone passes as changed (no push to every device: subrequest limits). Each pass shows the new design at its next update.
 - Off until all seven APPLE_* settings exist (docs/apple-wallet-setup.md); the join page then offers Add to Apple Wallet on iPhones. Marketing pages keep saying "on the way" until it is tested on a real iPhone.
 - Logos are always PNG now (Apple takes PNG only): the upload re-draws the logo on a canvas and saves PNG at 660 px, or smaller (512/400/320/256/200) when 660 would be over 190 KB. The four live JPEG logos were converted once the same way (Chromium canvas) and written back in 40 KB pieces (D1 limits a statement to 100 KB), checked byte for byte; logo_version unchanged (same picture). A JPEG that still arrives (an old open page) falls back to the Comeagain logo on iPhone passes.
+
+## Old copies removed (2026-12-12)
+- The old `stamp-card` Worker (code from 7 Dec, bound to the same live D1 database and still accepting staff links) is deleted.
+- GitHub Pages for this repo is switched off (owner's choice: posters printed before 7 Dec that point at github.io stop working). `ALLOWED_ORIGINS` is unset and web/config.js always uses `/api`, so no other site can call the API from a browser.
+- Before deleting, every café design and Google pass was re-sent once (silent PATCH, 10 cafés, 9 passes, no failures) so none still points its pictures at the old addresses. The one-off `/internal/refresh-passes` endpoint was removed afterwards. `SERVICE_SECRET` was replaced with a new random value (never shown) to run it; it only guards the old import endpoint.
