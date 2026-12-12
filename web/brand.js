@@ -89,9 +89,28 @@ function sampleQr() {
 }
 
 /**
- * Turns a picked image file into a square logo for the pass: 660 x 660, centre-cropped.
- * Returns {base64, dataUrl}. PNG when small enough, otherwise JPEG, always under 200 KB.
+ * Turns a picked image file into a square logo for the pass, centre-cropped.
+ * Always PNG (Apple Wallet takes PNG only): 660 x 660 when it fits under 190 KB, otherwise smaller
+ * (wallets show the logo small). Returns {base64, dataUrl}.
  */
+export const LOGO_SIZES = [660, 512, 400, 320, 256, 200];
+export function squarePng(img, sizes = LOGO_SIZES) {
+  const s = Math.min(img.naturalWidth, img.naturalHeight);
+  for (const size of sizes) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, size, size);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, size, size);
+    const dataUrl = canvas.toDataURL('image/png');
+    const base64 = dataUrl.split(',')[1];
+    if (base64.length * 0.75 < 190 * 1024) return { base64, dataUrl };
+  }
+  return null;
+}
+
 export async function logoFromFile(file) {
   const url = URL.createObjectURL(file);
   try {
@@ -101,20 +120,9 @@ export async function logoFromFile(file) {
       i.onerror = () => reject(new Error('not an image'));
       i.src = url;
     });
-    const size = 660;
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = size;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, size, size);
-    const s = Math.min(img.naturalWidth, img.naturalHeight);
-    ctx.drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, size, size);
-    for (const [type, q] of [['image/png'], ['image/jpeg', 0.9], ['image/jpeg', 0.75], ['image/jpeg', 0.6]]) {
-      const dataUrl = canvas.toDataURL(type, q);
-      const base64 = dataUrl.split(',')[1];
-      if (base64.length * 0.75 < 190 * 1024) return { base64, dataUrl };
-    }
-    throw new Error('too big');
+    const out = squarePng(img);
+    if (!out) throw new Error('too big');
+    return out;
   } finally {
     URL.revokeObjectURL(url);
   }

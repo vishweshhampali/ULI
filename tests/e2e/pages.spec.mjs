@@ -336,7 +336,7 @@ test.describe('join page', () => {
     await page.goto('/join.html?c=cafe-a');
     await page.getByRole('link', { name: 'Privacy' }).click();
     await expect(page).toHaveURL(/privacy\.html$/);
-    await expect(page.getByText('No device ID, IP address or location.')).toBeVisible();
+    await expect(page.getByText('No device ID, IP address or location (except the Apple Wallet values above, for iPhone cards).')).toBeVisible();
   });
 
   const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
@@ -691,4 +691,27 @@ test('help page answers the common questions', async ({ page }) => {
   await page.getByText('A phone was lost, or someone left').click();
   await expect(page.getByText('Every phone and computer is signed out straight away')).toBeVisible();
   await expect(page.getByRole('link', { name: 'My dashboard' })).toHaveAttribute('href', 'start.html');
+});
+
+test('logos are always saved as PNG (Apple Wallet takes PNG only), even from a large noisy photo', async ({ page }) => {
+  await page.goto('/privacy.html');
+  const out = await page.evaluate(async () => {
+    const { logoFromFile } = await import('./brand.js');
+    // A photo-like JPEG: random noise does not compress, so PNG at 660 px would be far over the limit.
+    const c = document.createElement('canvas');
+    c.width = 1200; c.height = 900;
+    const ctx = c.getContext('2d');
+    const img = ctx.createImageData(1200, 900);
+    for (let i = 0; i < img.data.length; i++) img.data[i] = (i % 4 === 3) ? 255 : Math.random() * 255;
+    ctx.putImageData(img, 0, 0);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.95));
+    const { base64, dataUrl } = await logoFromFile(new File([blob], 'photo.jpg', { type: 'image/jpeg' }));
+    const im = new Image();
+    await new Promise((r) => { im.onload = r; im.src = dataUrl; });
+    return { head: base64.slice(0, 11), bytes: base64.length * 0.75, w: im.naturalWidth, h: im.naturalHeight };
+  });
+  expect(out.head).toBe('iVBORw0KGgo'); // PNG signature
+  expect(out.bytes).toBeLessThan(190 * 1024);
+  expect(out.w).toBe(out.h);
+  expect(out.w).toBeGreaterThanOrEqual(200);
 });
