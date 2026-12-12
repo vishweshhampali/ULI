@@ -229,21 +229,5 @@ export function D1Store(db) {
       await run('DELETE FROM alerts WHERE created_at < ?', now - 30 * 24 * 3600 * 1000);
       await run('DELETE FROM sessions WHERE expires_at < ?', now);
     },
-
-    // ---------- one-time import from the Apps Script Sheet ----------
-    importAll: async (cafes, cards) => {
-      let added = 0;
-      for (const c of cafes) {
-        added += (await run(`INSERT INTO cafes (id, name, target, secret_hash, owner_email, created_at)
-          VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
-        c.id, c.name, c.target, c.secretHash, c.ownerEmail ?? null, c.createdAt)).meta.changes;
-      }
-      for (const k of cards) {
-        added += (await run(`INSERT INTO cards (card_id, cafe_id, pass_id, count, redeemed, last_stamp_at)
-          VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(card_id) DO NOTHING`,
-        k.cardId, k.cafeId, k.passId, k.count, k.redeemed ? 1 : 0, k.lastStampAt)).meta.changes;
-      }
-      return added;
-    },
   };
 }

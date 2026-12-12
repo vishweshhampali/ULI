@@ -3,10 +3,9 @@
  *   POST /api         public API for the web pages (join, stamp, redeem, signup, …)
  *   GET /logo/<id>.png café logos
  *   everything else   the web pages in web/, served by Cloudflare as static assets
- *   /internal/import  one-time copy of cafés and cards from the old Apps Script Sheet (Bearer SERVICE_SECRET)
  *   cron (hourly)     housekeeping
  *
- * Bindings (wrangler.toml / secrets): DB, ISSUER_ID, SA_KEY_JSON*, SERVICE_SECRET*,
+ * Bindings (wrangler.toml / secrets): DB, ISSUER_ID, SA_KEY_JSON*,
  * GOOGLE_CLIENT_ID, PAGES_BASE, ALLOWED_ORIGINS (optional; none set: same-origin only), ADMIN_EMAILS.   (* = secret, never in the repo)
  */
 import { handleRequest, base32Encode } from './core.js';
@@ -121,26 +120,6 @@ async function readJson(req) {
   try { return JSON.parse(text); } catch { return null; }
 }
 
-async function authorisedInternal(req, env) {
-  const got = (req.headers.get('Authorization') || '').replace(/^Bearer /, '');
-  if (!env.SERVICE_SECRET || !got) return false;
-  // Compare hashes so the comparison time says nothing about the secret.
-  return (await sha256Hex(got)) === (await sha256Hex(env.SERVICE_SECRET));
-}
-
-async function internal(req, env, url, deps) {
-  const h = { 'Content-Type': 'application/json' };
-  if (!(await authorisedInternal(req, env))) return json({ ok: false, error: 'unauthorised' }, h, 401);
-  const { store } = deps;
-  const path = url.pathname.replace(/^\/internal/, '');
-
-  const body = req.method === 'POST' ? await readJson(req) : null;
-  if (req.method === 'POST' && path === '/import' && Array.isArray(body?.cafes) && Array.isArray(body?.cards)) {
-    return json({ ok: true, added: await store.importAll(body.cafes, body.cards) }, h);
-  }
-  return json({ ok: false, error: 'not_found' }, h, 404);
-}
-
 export default {
   async fetch(req, env, ctx, overrides) {
     const url = new URL(req.url);
@@ -149,7 +128,6 @@ export default {
     const cold = !warm; warm = true;
     try {
       deps = makeDeps(env, overrides, url.origin, timer);
-      if (url.pathname.startsWith('/internal/')) return await internal(req, env, url, deps);
 
       // Café logos for Google Wallet and the pages. Versioned links, so they can be cached for long.
       const logo = url.pathname.match(/^\/logo\/([a-z0-9-]{2,40})\.png$/);

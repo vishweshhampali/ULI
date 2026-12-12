@@ -45,5 +45,5 @@ Test: stamp an existing card (count continues), join a new card, open `start.htm
 
 ## 7. Afterwards
 - After a week without problems, the Apps Script code is removed from the repo and the web app
-  deployment can be archived. `npx wrangler secret delete SERVICE_SECRET` then closes the import endpoint.
+  deployment can be archived. (Done 2026-12-12: the import endpoint, `migrate.js` and `SERVICE_SECRET` are gone.)
 - Alerts: sign in on `start.html` with an `ADMIN_EMAILS` account to see the last 7 days.

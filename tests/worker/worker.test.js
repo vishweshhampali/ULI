@@ -23,7 +23,7 @@ function fakeWallet() {
 }
 
 function setup() {
-  const env = { DB: fakeD1(), SERVICE_SECRET: 'svc-secret', ALLOWED_ORIGINS: 'https://pages.example' };
+  const env = { DB: fakeD1(), ALLOWED_ORIGINS: 'https://pages.example' };
   const clock = { t: Date.parse('2026-12-02T09:00:00Z') };
   const wallet = fakeWallet();
   const overrides = {
@@ -618,10 +618,9 @@ describe('café owner: cards, download data, removal, alerts', () => {
   });
 });
 
-describe('HTTP and internal endpoints', () => {
+describe('HTTP endpoints', () => {
   let s;
   beforeEach(() => { s = setup(); });
-  const auth = { Authorization: 'Bearer svc-secret' };
 
   it('answers the pages with CORS only for allowed origins', async () => {
     const ok = await s.http('/api', { method: 'POST', headers: { Origin: 'https://pages.example' }, body: '{"action":"join","cafe":"x"}' });
@@ -635,20 +634,8 @@ describe('HTTP and internal endpoints', () => {
     expect(await (await s.http('/', { method: 'POST', body: '{"action":"join","cafe":"x"}' })).json()).toEqual({ ok: false, error: 'unknown_cafe' });
   });
 
-  it('internal endpoints need the service secret, and only import exists', async () => {
-    expect((await s.http('/internal/import', { method: 'POST', body: '{}' })).status).toBe(401);
-    expect((await s.http('/internal/import', { method: 'POST', headers: { Authorization: 'Bearer wrong' }, body: '{}' })).status).toBe(401);
-    expect((await s.http('/internal/cafes', { headers: auth })).status).toBe(404);
-  });
-
-  it('imports cafés and cards from the old Sheet once, keeping passes', async () => {
-    const secretHash = crypto.createHash('sha256').update('OLDSECRET').digest('hex');
-    const card = { cardId: base32Encode([...crypto.randomBytes(16)]), cafeId: 'friend-cafe', passId: 'PASS1', count: 4, redeemed: false, lastStampAt: 1 };
-    const body = JSON.stringify({ cafes: [{ id: 'friend-cafe', name: 'Friend', target: 9, secretHash, createdAt: 1 }], cards: [card] });
-    const a = await (await s.http('/internal/import', { method: 'POST', headers: auth, body })).json();
-    const b = await (await s.http('/internal/import', { method: 'POST', headers: auth, body })).json();
-    expect([a.added, b.added]).toEqual([2, 0]);
-    expect(rows(s, "SELECT count FROM cards WHERE cafe_id = 'friend-cafe'")).toEqual([{ count: 4 }]);
+  it('has no internal endpoints any more', async () => {
+    expect((await s.http('/internal/import', { method: 'POST', headers: { Authorization: 'Bearer svc-secret' }, body: '{"cafes":[],"cards":[]}' })).status).toBe(404);
   });
 });
 
