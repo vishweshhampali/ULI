@@ -1,6 +1,7 @@
 {
   "name": "comeagain",
   "private": true,
+  "license": "MIT",
   "description": "Comeagain: open-source digital stamp card for Google Wallet (and Apple Wallet). No app, no customer account, no personal data.",
   "scripts": {
     "test": "vitest run",

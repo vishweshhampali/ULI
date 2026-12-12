@@ -61,3 +61,7 @@ Secrets (Google Wallet service-account key, admin emails, Apple keys) are set wi
 - `docs/apple-wallet-setup.md`: turning on iPhone passes.
 - `docs/decisions.md`: design decisions and their reasons.
 - `docs/spike-*.md`, `docs/deploy-v1-dev.md`, `spike/`: history from the first prototype.
+
+## Licence
+
+MIT. See `LICENSE`. The Comeagain name and any café's logo or branding are not covered by it.
