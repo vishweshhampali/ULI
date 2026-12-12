@@ -757,3 +757,20 @@ describe('Google sign-in token check', () => {
     expect(await check('not.a.token')).toBeNull();
   });
 });
+
+describe('speed check (TIMING)', () => {
+  it('logs step names and milliseconds only, and sends Server-Timing', async () => {
+    const logs = [];
+    const orig = console.log;
+    console.log = (m) => logs.push(m);
+    try {
+      const env = { DB: fakeD1(), TIMING: '1' };
+      const res = await worker.fetch(new Request('https://w.example/api', { method: 'POST', body: JSON.stringify({ action: 'cafeinfo', cafe: 'no-such-cafe' }) }), env, {});
+      expect(res.headers.get('Server-Timing')).toMatch(/0-db\.getCafe;dur=\d+, total;dur=\d+/);
+      const line = JSON.parse(logs.find((l) => String(l).includes('"timing"')));
+      expect(line).toMatchObject({ timing: 'cafeinfo', result: 'unknown_cafe' });
+      expect(line.steps[0]).toMatch(/^db\.getCafe \d+$/);
+      expect(String(logs)).not.toContain('no-such-cafe'); // never the request's values
+    } finally { console.log = orig; }
+  });
+});

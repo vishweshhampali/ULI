@@ -245,3 +245,8 @@ Cloudflare Workers + D1 for the live backend.
 - To make one login practical at the till, a session renews itself (at most once a day) while used: 30 days from last use. "Sign out everywhere" (`logoutall`) ends every session of the account, for a lost phone.
 - Trade-off accepted: anyone using a signed-in till phone can also open the dashboard. Help and terms say so.
 - stamp.html: uses `?cafe=` or the last café stamped on this phone; with several cafés and none chosen it offers a choice. Old staff links are wiped and explained.
+
+## Speed check timings (2026-12-12)
+- Stamping felt slow. To see where the time goes, `TIMING = "1"` (wrangler.toml) times every database call (by store method name) and every Google call (by host and object kind, never IDs).
+- Each API answer prints one line to the live log stream (`wrangler tail`) and carries a `Server-Timing` header: action, stamp count, save or not, result code, Cloudflare edge, cold start, step names with milliseconds. Never card codes, sessions, emails, IPs or request values. `[observability]` stays off, so Cloudflare stores none of it.
+- The stamp page shows "Scan check: X s (server Y s) · Stamp: …" under the result while the header is present: the wait on the phone versus the work on the server. Set `TIMING = "0"` to turn all of it off.

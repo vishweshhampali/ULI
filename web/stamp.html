@@ -64,6 +64,7 @@
   </div>
   <div id="resultCount" class="count"></div>
   <p id="countNote" class="muted hidden" style="text-align:center;margin-top:-.4rem">on the new card</p>
+  <p id="speed" class="muted hidden" style="text-align:center;font-size:.8rem"></p>
   <button id="retry" class="big hidden">Try again</button>
   <p id="retryNote" class="muted hidden">Safe to tap: the same request is sent again, so the card is never stamped twice.</p>
   <button id="doRedeem" class="big hidden">Give reward now</button>
@@ -73,7 +74,15 @@
 
 <script type="module">
 import QrScanner from './vendor/qr-scanner.min.js';
-import { call } from './api.js';
+import { call, timings } from './api.js';
+// Speed check (only while the server's TIMING switch is on): how long each call took.
+function showSpeed() {
+  const s = (ms) => `${(ms / 1000).toFixed(1)} s`;
+  const parts = [['cardinfo', 'Scan check'], ['stamp', 'Stamp'], ['redeem', 'Reward'], ['savereward', 'Save'], ['usereward', 'Saved reward']].filter(([a]) => timings[a])
+    .map(([a, label]) => `${label}: ${s(timings[a].waitMs)} (server ${s(timings[a].serverMs)})`);
+  $('speed').textContent = parts.join(' · ');
+  $('speed').classList.toggle('hidden', !parts.length);
+}
 
 const $ = (id) => document.getElementById(id);
 const sections = ['setup', 'scan', 'confirm', 'result'];
@@ -139,6 +148,7 @@ const fmt = (raw) => {
 
 async function startScanning() {
   current = null;
+  for (const k of Object.keys(timings)) delete timings[k]; // speed check: one customer at a time
   $('code').value = '';
   showOnly('scan');
   if (!scanner) {
@@ -216,6 +226,7 @@ function askConfirm(card) {
 }
 
 function showResult(res, okText) {
+  showSpeed();
   const box = $('resultMsg');
   $('doRedeem').classList.add('hidden');
   const unsure = !res.ok && UNSURE.includes(res.error);
