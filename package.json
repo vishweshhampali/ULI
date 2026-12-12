@@ -6,13 +6,11 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "vendor": "node scripts/vendor.mjs",
-    "push": "clasp push",
     "grid": "node scripts/grid.mjs",
     "worker:deploy": "wrangler deploy --config worker/wrangler.toml",
     "worker:migrate": "wrangler d1 migrations apply stamp-card --remote --config worker/wrangler.toml"
   },
   "devDependencies": {
-    "@google/clasp": "^3.4.1",
     "@playwright/test": "^1.65.1",
     "qr-scanner": "^1.4.2",
     "qrcode-generator": "^2.0.4",

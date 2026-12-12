@@ -1,5 +1,7 @@
 # Deploying the Phase 1 and 2 build (developer notes)
 
+> **Historical.** The Apps Script version was retired; its code (`apps-script/`) was removed on 2026-12-12. The live backend is the Cloudflare Worker (`docs/deploy-worker.md`).
+
 This reuses the Apps Script project from the spike. Its `ISSUER_ID` and `SA_KEY_JSON`
 properties carry over, and the `/exec` URL stays the same if you update the existing deployment.
 The full guide for non-developers comes in Phase 4.
