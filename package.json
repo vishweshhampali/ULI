@@ -1,14 +1,14 @@
 {
-  "name": "wallet-stamp-card",
+  "name": "comeagain",
   "private": true,
-  "description": "Open-source digital stamp card for Google Wallet. No app, no customer account, no personal data.",
+  "description": "Comeagain: open-source digital stamp card for Google Wallet (and Apple Wallet). No app, no customer account, no personal data.",
   "scripts": {
     "test": "vitest run",
     "test:e2e": "playwright test",
     "vendor": "node scripts/vendor.mjs",
     "grid": "node scripts/grid.mjs",
     "worker:deploy": "wrangler deploy --config worker/wrangler.toml",
-    "worker:migrate": "wrangler d1 migrations apply stamp-card --remote --config worker/wrangler.toml"
+    "worker:migrate": "wrangler d1 migrations apply DB --remote --config worker/wrangler.toml"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

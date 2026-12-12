@@ -1,49 +1,59 @@
-# Moving to the Cloudflare Worker (developer notes)
+# Setting up and deploying (developer notes)
 
-The live backend moves from Apps Script to a Cloudflare Worker with a D1 database. Apps Script is
-used once more, to copy your existing café and cards across, and then retired. Existing passes and
-staff links keep working.
-
-Run every command from the project folder. In the Claude Code prompt, start each with `!` and
-`export PATH="/c/Program Files/nodejs:$PATH" &&`.
+Everything runs on one Cloudflare Worker: it serves the pages in `web/` and the API at `/api`, and
+keeps its data in a D1 database. Run every command from the project folder. In the Claude Code
+prompt, start each with `!` and `export PATH="/c/Program Files/nodejs:$PATH" &&`.
 
 ## 1. Cloudflare account and database
 1. Make a free account at <https://dash.cloudflare.com/sign-up>.
-2. `npx wrangler login` (opens a browser).
-3. `npx wrangler d1 create stamp-card`. Copy the `database_id` it prints into `worker/wrangler.toml`.
-4. `npm run worker:migrate` creates the tables.
+2. Run `npx wrangler login`, which opens a browser.
+3. Run `npx wrangler d1 create <name> --location weur`. Pick the location nearest your cafés
+   (`weur` = Western Europe). Copy the `database_name` and `database_id` it prints into the
+   `[[d1_databases]]` block of `worker/wrangler.toml`, and keep `binding = "DB"`.
+4. Run `npm run worker:migrate` to create the tables. Run it again whenever `worker/migrations/`
+   gets a new file.
 
-## 2. Worker secrets (never committed)
-- Wallet key: `npx wrangler secret put SA_KEY_JSON --config worker/wrangler.toml < "C:/path/to/service-account.json"`
-- Shared secret with Apps Script: make one with
-  `node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"`, keep it for step 4, then
-  `npx wrangler secret put SERVICE_SECRET --config worker/wrangler.toml` and paste it.
+## 2. Google Wallet
+1. Use a Google Cloud project with the Google Wallet API turned on and a service account that has
+   access to your Wallet issuer.
+2. Put your issuer ID in `ISSUER_ID` in `worker/wrangler.toml`.
+3. Store the service-account key as a secret (never commit it):
+   `npx wrangler secret put SA_KEY_JSON --config worker/wrangler.toml < "C:/path/to/service-account.json"`
 
-## 3. Deploy
-`npm run worker:deploy`. It prints the Worker URL, e.g. `https://stamp-card.<you>.workers.dev`.
-Opening that URL should show `{"ok":true}`.
-
-## 4. Copy the existing café and cards
-1. `npm run push` (adds `migrate.js`).
-2. Script Properties: `WORKER_URL` (step 3), `SERVICE_SECRET` (step 2), and
-   `MIGRATE_OWNERS` = `{"friend-cafe":"<friend's Gmail>"}` so your friend can manage their café on `start.html`.
-3. Run `migrateToWorker`. The log says what it copied. Running it again is safe.
-
-## 5. Google sign-in for café owners
-In Google Cloud console, same project as the Wallet service account:
-1. **APIs & Services → OAuth consent screen**: External; app name "Stamp cards"; your support email;
-   scopes `openid` and `email` only; then **Publish app**.
+## 3. Google sign-in for café owners
+In Google Cloud console, in the same project:
+1. **APIs & Services → OAuth consent screen** (or **Google Auth Platform**): External, with your app
+   name and support email. Use the scopes `openid` and `email` only. Then publish the app.
 2. **Credentials → Create credentials → OAuth client ID → Web application**:
-   - Authorized JavaScript origins: `https://vishweshhampali.github.io`
-   - Authorized redirect URIs: `https://vishweshhampali.github.io/ULI/web/start.html`
-3. Put the client ID in `web/config.js` (`GOOGLE_CLIENT_ID`) and in `worker/wrangler.toml`. Also put your own
-   Gmail in `ADMIN_EMAILS` in `worker/wrangler.toml`, so you see service alerts on `start.html`. Then `npm run worker:deploy`.
+   - Authorised JavaScript origins: your site's address, e.g. `https://comeagain.<you>.workers.dev`
+   - Authorised redirect URIs: the same address followed by `/start.html`
+3. Put the client ID in `GOOGLE_CLIENT_ID` in both `web/config.js` and `worker/wrangler.toml`.
+4. Set the Google accounts that see service alerts on `start.html`. This is a secret so that the
+   addresses stay out of the public repo:
+   `npx wrangler secret put ADMIN_EMAILS --config worker/wrangler.toml` (comma-separated).
 
-## 6. Switch the pages over
-Set `API_URL` in `web/config.js` to the Worker URL, commit and push. GitHub Pages updates in a minute.
-Test: stamp an existing card (count continues), join a new card, open `start.html` and add a test café.
+## 4. Deploy
+1. Set `PAGES_BASE` in `worker/wrangler.toml` to the site's address. Wallet passes load their
+   pictures from it.
+2. Run `npm run worker:deploy`.
+3. Test it: open `/start.html`, sign in, add a test café, print or open its counter QR, join from
+   an Android phone, and stamp the card from the stamp page.
 
-## 7. Afterwards
-- After a week without problems, the Apps Script code is removed from the repo and the web app
-  deployment can be archived. (Done 2026-12-12: the import endpoint, `migrate.js` and `SERVICE_SECRET` are gone.)
-- Alerts: sign in on `start.html` with an `ADMIN_EMAILS` account to see the last 7 days.
+## 5. Optional
+- **iPhone passes:** follow `docs/apple-wallet-setup.md`.
+- **Speed timings:** `TIMING = "1"` in `worker/wrangler.toml` writes per-step timings (step names
+  and milliseconds only) to Workers Logs, and adds a `Server-Timing` header. Set it to `"0"` to turn
+  them off. Cloudflare's own per-request log stays off (`invocation_logs = false`), because it would
+  record visitors' IP addresses.
+- **Alerts:** sign in on `start.html` with an `ADMIN_EMAILS` account to see the last 7 days.
+
+## Changing database location
+This was done on 2026-12-12, from Singapore to Western Europe:
+1. Create the new database with `--location`.
+2. Run `wrangler d1 export <old> --remote --output dump.sql`.
+3. Convert the export so that no statement is over D1's 100 KB limit. Write big logo values in
+   40 KB pieces.
+4. Run `wrangler d1 execute <new> --remote --file import.sql`.
+5. Switch `wrangler.toml` to the new database and deploy.
+6. Compare row counts and the logos between the two databases. Keep the old database until you are
+   sure.
