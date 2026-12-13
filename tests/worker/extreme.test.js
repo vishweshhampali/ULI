@@ -1,7 +1,7 @@
 // Extreme and hostile inputs, races and boundaries. Each test states the behaviour we want.
 import { describe, it, expect, beforeEach } from 'vitest';
 import worker, { makeDeps } from '../../worker/src/index.js';
-import { handleRequest, processMessages, TRIAL_MS, meUrlOf } from '../../worker/src/core.js';
+import { handleRequest, processMessages, TRIAL_MS, GRACE_MS, meUrlOf } from '../../worker/src/core.js';
 import { fakeD1 } from './d1.js';
 
 const OWNER = 'owner@example.com';
@@ -328,10 +328,18 @@ describe('people at the till and at the poster', () => {
     expect((await s.call({ action: 'cardinfo', cafe: c.id, session: c.session, card: typed })).ok).toBe(true);
   });
 
-  it('the trial ends between a scan and the stamp: the till is told clearly, nothing half-done', async () => {
+  it('the trial ends during service: stamping carries on for the grace days', async () => {
     const c = await s.cafe({ target: 9 });
     const { card_id: card } = await c.join();
     s.clock.t += TRIAL_MS;
+    const session = await s.login(); // sign-ins last 30 days too
+    expect((await s.call({ action: 'stamp', cafe: c.id, session, card, req: s.req() })).ok).toBe(true);
+  });
+
+  it('the grace days end between a scan and the stamp: the till is told clearly, nothing half-done', async () => {
+    const c = await s.cafe({ target: 9 });
+    const { card_id: card } = await c.join();
+    s.clock.t += TRIAL_MS + GRACE_MS;
     const session = await s.login();
     expect((await s.call({ action: 'stamp', cafe: c.id, session, card, req: s.req() })).error).toBe('subscription_needed');
     expect(count(card)).toBe(0);

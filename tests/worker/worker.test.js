@@ -79,7 +79,7 @@ describe('café sign-up and management', () => {
     expect(r.ok).toBe(true);
     expect(r.cafe).toEqual({
       id: expect.any(String), name: 'Corner Café', target: 3, reward: 'A free treat', color: '#5b3a29', logoUrl: null, saveMax: 3, saveDays: 30,
-      premium: false, open: true, plan: 'basic', access: 'trial', trialEndsAt: s.clock.t + 30 * 24 * 3600 * 1000, paidUntil: null,
+      premium: false, open: true, plan: 'basic', access: 'trial', trialEndsAt: s.clock.t + 30 * 24 * 3600 * 1000, paidUntil: null, graceUntil: null,
     });
     expect(r.cafe.id).toMatch(/^corner-cafe-[0-9a-z]{5}$/);
     expect(r).not.toHaveProperty('staffToken');

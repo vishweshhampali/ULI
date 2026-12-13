@@ -170,7 +170,7 @@ async function join(body, deps) {
   const cafe = await deps.store.getCafe(String(body.cafe || ''));
   if (!cafe) return { ok: false, error: 'unknown_cafe' };
   const now = deps.now();
-  if (access(cafe, now) === 'expired') return { ok: false, error: 'subscription_needed' };
+  if (!isOpen(cafe, now)) return { ok: false, error: 'subscription_needed' };
   // Premium cafés may ask for details; only what the customer chose is kept. Basic cafés ignore it.
   const premium = premiumOn(cafe, now);
   const asked = premium ? cleanConsent(body.consent) : { consent: null };
@@ -280,7 +280,8 @@ async function cardInfo(body, deps) {
   if (!card) return { ok: false, error: 'not_found' };
   if (card.cafeId !== cafe.id) return { ok: false, error: 'wrong_cafe' };
   if (card.redeemed) return { ok: false, error: 'redeemed' };
-  return { ok: true, card: cardView(card, cafe), reward: branded(cafe, deps).reward, ...passInfo(found.saved, cafe) };
+  const grace = access(cafe, deps.now()) === 'grace' ? { graceUntil: graceUntil(cafe) } : {};
+  return { ok: true, card: cardView(card, cafe), reward: branded(cafe, deps).reward, ...passInfo(found.saved, cafe), ...grace };
 }
 
 /** A full card: keep its reward for a later visit and start the next card. */
@@ -490,7 +491,7 @@ export const branded = (cafe, deps) => ({
 const publicView = (c, now) => ({
   id: c.id, name: c.name, target: c.target, reward: c.reward, color: c.color, logoUrl: c.logoUrl,
   saveMax: c.saveMax ?? 3, saveDays: c.saveDays ?? 30,
-  premium: premiumOn(c, now), open: access(c, now) !== 'expired',
+  premium: premiumOn(c, now), open: isOpen(c, now),
 });
 /** The owner's view adds the plan and its dates. */
 const ownerView = (c, deps) => {
@@ -498,6 +499,7 @@ const ownerView = (c, deps) => {
   return {
     ...publicView(branded(c, deps), now),
     plan: c.plan || 'basic', access: access(c, now), trialEndsAt: c.trialEndsAt ?? null, paidUntil: c.paidUntil ?? null,
+    graceUntil: access(c, now) === 'grace' ? graceUntil(c) : null,
   };
 };
 
@@ -704,14 +706,25 @@ async function closeCafe(body, deps) {
 
 export const TRIAL_MS = 30 * DAY_MS;
 export const PLANS = ['basic', 'premium'];
-/** 'paid' while paid up, 'trial' during the free trial, else 'expired' (no new cards or stamps; data kept). */
+/** After the trial or payment ends: 7 days in which cards customers already hold still work (owner's decision 2026-12-13). */
+export const GRACE_MS = 7 * DAY_MS;
+const endsAt = (cafe) => Math.max(cafe.trialEndsAt || 0, cafe.paidUntil || 0);
+/** When stamping stops, for a café in its grace days. */
+export const graceUntil = (cafe) => endsAt(cafe) + GRACE_MS;
+/**
+ * 'paid' while paid up, 'trial' during the free trial, 'grace' for 7 days after either ends (existing cards
+ * can still be stamped and rewards given; no new cards, no Premium extras), else 'expired' (all paused; data kept).
+ */
 export function access(cafe, now) {
   if (cafe.paidUntil && now < cafe.paidUntil) return 'paid';
   if (cafe.trialEndsAt && now < cafe.trialEndsAt) return 'trial';
+  if (endsAt(cafe) && now < graceUntil(cafe)) return 'grace';
   return 'expired';
 }
+/** Taking new cards (and Premium extras): paid up or in the trial. */
+export const isOpen = (cafe, now) => { const a = access(cafe, now); return a === 'paid' || a === 'trial'; };
 /** Premium features run while the café is on Premium and paid up (or in its trial). */
-export const premiumOn = (cafe, now) => cafe.plan === 'premium' && access(cafe, now) !== 'expired';
+export const premiumOn = (cafe, now) => cafe.plan === 'premium' && isOpen(cafe, now);
 
 /** The owner picks Basic or Premium during the trial. After it, plans change through the operator (payments come later). */
 async function setPlan(body, deps) {
@@ -732,7 +745,7 @@ async function adminCafes(body, deps) {
   if (!deps.config.adminEmails.includes(email)) return { ok: false, error: 'not_admin' };
   const now = deps.now();
   const cafes = (await deps.store.allCafes()).map((c) => ({
-    id: c.id, name: c.name, ownerEmail: c.ownerEmail, plan: c.plan, access: access(c, now),
+    id: c.id, name: c.name, ownerEmail: c.ownerEmail, plan: c.plan, access: access(c, now), graceUntil: graceUntil(c),
     trialEndsAt: c.trialEndsAt, paidUntil: c.paidUntil, createdAt: c.createdAt,
   }));
   const [premium, alerts] = await Promise.all([deps.store.premiumTotals(now - 30 * DAY_MS), deps.store.recentAlerts(now - ALERTS_SHOWN_MS)]);
@@ -779,7 +792,7 @@ async function adminSetPlan(body, deps) {
   if (!Object.keys(change).length) return { ok: false, error: 'nothing_to_change' };
   await deps.store.setPlan(cafe.id, change, now);
   const next = { ...cafe, ...change };
-  return { ok: true, cafe: { id: next.id, name: next.name, plan: next.plan, access: access(next, now), trialEndsAt: next.trialEndsAt, paidUntil: next.paidUntil } };
+  return { ok: true, cafe: { id: next.id, name: next.name, plan: next.plan, access: access(next, now), trialEndsAt: next.trialEndsAt, paidUntil: next.paidUntil, graceUntil: graceUntil(next) } };
 }
 
 // ---------- Premium: opt-in customer details, visits, insights, messages ----------

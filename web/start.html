@@ -100,8 +100,7 @@
 <section id="dash" class="hidden">
   <select id="cafePick" class="hidden" aria-label="Café"></select>
   <h1 id="dashName"></h1>
-  <div id="expired" class="msg bad hidden">Your free trial has ended, so this café isn't taking new cards or stamps.
-    Your cards and data are kept. <a href="#" id="toPlan">See your plan</a></div>
+  <div id="expired" class="msg bad hidden"><span id="expiredText"></span> <a href="#" id="toPlan">See your plan</a></div>
   <a id="stampLink"><button type="button" class="big">Stamp a card</button></a>
   <p class="hint">At the till: open this site on the till phone, sign in with this Google account and tap <strong>Stamp a card</strong>.
     It stays signed in while it's used. Anyone using that phone can also open this dashboard.</p>
@@ -611,7 +610,10 @@ function showCafe(id) {
   $('joinLink').textContent = `${here}join.html?c=${encodeURIComponent(current.id)}`;
   $('stampLink').href = `${here}stamp.html?cafe=${encodeURIComponent(current.id)}`;
   ['tCustomers', 'tCollecting', 'tStamps', 'tRewards', 'tSaved'].forEach((k) => { $(k).textContent = '–'; });
-  $('expired').classList.toggle('hidden', current.access !== 'expired');
+  $('expired').classList.toggle('hidden', current.access !== 'expired' && current.access !== 'grace');
+  $('expiredText').textContent = current.access === 'grace'
+    ? `Your ${current.paidUntil ? 'payment' : 'free trial'} has ended. No new cards are being made, but customers' cards can still be stamped until ${day(current.graceUntil)}. Pay before then to keep going.`
+    : 'Your free trial has ended, so this café isn\'t taking new cards or stamps. Your cards and data are kept.';
   $('insightsTab').classList.toggle('hidden', !current.premium);
   tab('overview');
   loadCards();
@@ -690,7 +692,8 @@ function renderPlan() {
   const left = Math.max(0, Math.ceil((c.trialEndsAt - Date.now()) / (24 * 3600 * 1000)));
   $('planStatus').textContent = c.access === 'paid' ? `${name}, paid until ${day(c.paidUntil)}.`
     : c.access === 'trial' ? `${name}, free trial: ${left} day${left === 1 ? '' : 's'} left (until ${day(c.trialEndsAt)}).`
-      : `${name}. Your free trial ended on ${day(c.trialEndsAt)}: new cards and stamps are paused until you pay.`;
+      : c.access === 'grace' ? `${name}. Ended on ${day(Math.max(c.trialEndsAt || 0, c.paidUntil || 0))}: no new cards; stamping existing cards stops on ${day(c.graceUntil)} unless you pay.`
+        : `${name}. Your free trial ended on ${day(c.trialEndsAt)}: new cards and stamps are paused until you pay.`;
   document.querySelectorAll('.plan').forEach((p) => p.classList.toggle('current', p.dataset.plan === c.plan));
   document.querySelectorAll('.choosePlan').forEach((b) => {
     b.classList.toggle('hidden', c.access !== 'trial' || b.dataset.plan === c.plan);

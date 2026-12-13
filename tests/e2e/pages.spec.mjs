@@ -910,6 +910,28 @@ test.describe('plans and Premium (dashboard)', () => {
     expect(requests.find((r) => r.action === 'adminsetplan')).toEqual({ action: 'adminsetplan', cafe: 'other-1', extend: 'month', session: 'SESSION' });
   });
 
+  test('grace days: the dashboard and the till say when stamping stops', async ({ page }) => {
+    const until = Date.parse('2027-01-19T10:00:00Z');
+    const cafe = { ...base, plan: 'basic', premium: false, open: false, access: 'grace', trialEndsAt: until - 7 * DAY, paidUntil: null, graceUntil: until };
+    await signedIn(page);
+    await mockApi(page, (b) => ({ mycafes: { ok: true, email: 'owner@example.com', cafes: [cafe] }, cafecards: summary })[b.action]);
+    await page.goto('/start.html');
+    await expect(page.locator('#expired')).toContainText("customers' cards can still be stamped until 19 January 2027");
+    await page.getByRole('link', { name: 'See your plan' }).click();
+    await expect(page.locator('#planStatus')).toContainText('stamping existing cards stops on 19 January 2027');
+  });
+
+  test('grace days: the stamp page warns but still stamps', async ({ page }) => {
+    await mockApi(page, () => ({ ok: true, added: 1, card: card(3) }),
+      () => ({ ok: true, card: card(2), reward: 'Free coffee', saved: [], canSave: true, saveDays: 30, graceUntil: Date.parse('2027-01-19T10:00:00Z') }));
+    await openStamp(page);
+    await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
+    await page.getByRole('button', { name: 'Use code' }).click();
+    await expect(page.locator('#graceNote')).toContainText('Stamping keeps working until');
+    await page.getByRole('button', { name: 'Confirm stamp' }).click();
+    await expect(page.locator('#resultMsg')).toHaveText('Stamped.');
+  });
+
   test('the stamp page says when the trial has ended', async ({ page }) => {
     await mockApi(page, () => ({ ok: false, error: 'subscription_needed' }), () => ({ ok: false, error: 'subscription_needed' }));
     await openStamp(page);

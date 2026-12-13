@@ -1,7 +1,7 @@
 // Plans (Basic/Premium), the 30-day trial, and Premium's opt-in customer data.
 import { describe, it, expect, beforeEach } from 'vitest';
 import worker, { makeDeps } from '../../worker/src/index.js';
-import { handleRequest, cleanConsent, access, TRIAL_MS, runCron } from '../../worker/src/core.js';
+import { handleRequest, cleanConsent, access, TRIAL_MS, GRACE_MS, runCron } from '../../worker/src/core.js';
 import { GoogleWalletProvider } from '../../worker/src/wallet.js';
 import { fakeD1 } from './d1.js';
 
@@ -72,10 +72,26 @@ describe('plans and the 30-day trial', () => {
     expect((await c.owner({ action: 'setplan', plan: 'basic' })).error).toBe('trial_over');
   });
 
-  it('after the trial without payment: no new cards or stamps, but the data stays', async () => {
+  it('7 grace days after the trial: no new cards or Premium extras, but existing cards still work', async () => {
     const c = await s.cafe();
+    await c.owner({ action: 'setplan', plan: 'premium' });
     const { cardId } = await c.join();
     s.tick(TRIAL_MS + 1);
+    await c.relogin();
+    expect((await c.join()).res).toEqual({ ok: false, error: 'subscription_needed' });
+    expect((await s.call({ action: 'cafeinfo', cafe: c.id })).cafe).toMatchObject({ open: false, premium: false });
+    const info = await c.owner({ action: 'cardinfo', card: cardId });
+    expect(info.graceUntil).toBe(s.clock.t - 1 + GRACE_MS);
+    expect((await c.stamp(cardId)).ok).toBe(true);
+    expect((await c.owner({ action: 'insights' })).error).toBe('premium_only');
+    expect((await c.owner({ action: 'mycafes' })).cafes[0]).toMatchObject({ access: 'grace', graceUntil: info.graceUntil });
+    expect((await c.owner({ action: 'setplan', plan: 'basic' })).error).toBe('trial_over');
+  });
+
+  it('after the trial and the grace days without payment: no new cards or stamps, but the data stays', async () => {
+    const c = await s.cafe();
+    const { cardId } = await c.join();
+    s.tick(TRIAL_MS + GRACE_MS + 1);
     await c.relogin();
     expect((await c.join()).res).toEqual({ ok: false, error: 'subscription_needed' });
     expect(await c.stamp(cardId)).toEqual({ ok: false, error: 'subscription_needed' });
@@ -100,9 +116,9 @@ describe('plans and the 30-day trial', () => {
     // A year on top of the month; then cleared.
     const y = await s.call({ action: 'adminsetplan', session: admin, cafe: c.id, extend: 'year' });
     expect(y.cafe.paidUntil - r.cafe.paidUntil).toBeGreaterThanOrEqual(365 * DAY);
-    expect((await s.call({ action: 'adminsetplan', session: admin, cafe: c.id, paidUntil: null })).cafe.access).toBe('expired');
+    expect((await s.call({ action: 'adminsetplan', session: admin, cafe: c.id, paidUntil: null })).cafe.access).toBe('grace');
     const list = await s.call({ action: 'admincafes', session: admin });
-    expect(list.cafes).toEqual([expect.objectContaining({ id: c.id, ownerEmail: OWNER, plan: 'premium', access: 'expired' })]);
+    expect(list.cafes).toEqual([expect.objectContaining({ id: c.id, ownerEmail: OWNER, plan: 'premium', access: 'grace' })]);
     expect(list.premium).toEqual({ optedIn: 0, offers: 0, visits30: 0, messagesSent30: 0 });
     expect((await s.call({ action: 'admincafes', session: c.session })).error).toBe('not_admin');
     expect(list.email).toBe(ADMIN);
@@ -116,10 +132,13 @@ describe('plans and the 30-day trial', () => {
     expect((await s.call({ action: 'adminrefresh', session: c.session })).error).toBe('not_admin');
   });
 
-  it('access: paid beats trial, else expired', () => {
+  it('access: paid beats trial, then 7 grace days, else expired', () => {
     expect(access({ trialEndsAt: 10, paidUntil: null }, 5)).toBe('trial');
     expect(access({ trialEndsAt: 10, paidUntil: 20 }, 5)).toBe('paid');
-    expect(access({ trialEndsAt: 10, paidUntil: 20 }, 25)).toBe('expired');
+    expect(access({ trialEndsAt: 10, paidUntil: 20 }, 25)).toBe('grace');
+    expect(access({ trialEndsAt: 10, paidUntil: 20 }, 20 + GRACE_MS - 1)).toBe('grace');
+    expect(access({ trialEndsAt: 10, paidUntil: 20 }, 20 + GRACE_MS)).toBe('expired');
+    expect(access({ trialEndsAt: null, paidUntil: null }, 1)).toBe('expired');
   });
 });
 

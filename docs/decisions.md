@@ -302,3 +302,10 @@ Cloudflare Workers + D1 for the live backend.
 - When a customer stops offers or deletes their details, their iPhone pass is told to update (the old offer disappears).
 - Pages send `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `nosniff` and `no-referrer` (`web/_headers`), so the dashboard and admin page can't be framed for clickjacking.
 
+## Human scenarios and grace days (2026-12-13)
+- **Undo:** staff can take back a plain stamp within 10 minutes (`unstamp`), e.g. the wrong card or 3 instead of 1. It also removes that Premium visit and releases the 1-minute guard, so the right number can be stamped at once. A reward already given can't be undone.
+- **Café goes Premium:** existing passes get the "Your details" link at their next stamp, and customers opt in on `me.html`. For a Premium café, the join page's "you already have a card" message points to that link instead of a second card.
+- **Café leaves Premium:** Google passes get an empty `linksModuleData` on update, so the link goes once details no longer apply.
+- **Raising the stamp target:** the dashboard warns when customers already have complete cards.
+- **Grace days (owner's decision):** for 7 days after the trial or payment ends (`access` = 'grace'), existing cards can still be stamped, undone, redeemed and saved, but no new cards are made and Premium is off. The dashboard, stamp page and admin page show the end date. After that, it's 'expired' as before.
+

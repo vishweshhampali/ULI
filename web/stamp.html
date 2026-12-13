@@ -36,6 +36,7 @@
   <p class="muted">Card</p>
   <div id="confirmCode" class="code"></div>
   <p id="cardState" class="muted hidden" style="text-align:center;margin:.2rem 0 .6rem"></p>
+  <p id="graceNote" class="msg bad hidden"></p>
   <div id="savedBox" class="panel hidden">
     <p id="savedText" style="margin:0 0 .4rem"><strong></strong></p>
     <button id="useSaved" type="button" class="secondary">Use a saved reward</button>
@@ -209,6 +210,8 @@ async function loadInfo(card) {
     return;
   }
   info = res;
+  $('graceNote').classList.toggle('hidden', !res.graceUntil);
+  if (res.graceUntil) $('graceNote').textContent = `Your Comeagain plan has ended. Stamping keeps working until ${shortDate(res.graceUntil)}: open the dashboard to pay.`;
   const c = res.card;
   $('cardState').textContent = c.full ? `Card complete: ${c.count}/${c.target}` : `Now ${c.count}/${c.target}`;
   $('cardState').classList.remove('hidden');
