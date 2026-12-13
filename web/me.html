@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Your details</title>
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<style>
+form label { display: block; margin: .6rem 0; }
+form label.check { display: flex; gap: .55rem; align-items: flex-start; }
+form label.check input { margin-top: .2rem; width: 1.15rem; height: 1.15rem; flex: none; }
+form .row { display: flex; gap: .5rem; }
+form select, form input[type=text], form input[type=email] { width: 100%; }
+#visits li { color: var(--grey); }
+</style>
+</head>
+<body>
+<div class="brandhead"><div id="logo" class="initial">☕</div></div>
+<h1 id="title" style="text-align:center">Your details</h1>
+<div id="msg" class="msg hidden"></div>
+
+<section id="main" class="hidden">
+  <p id="cardLine" style="text-align:center"></p>
+
+  <h2>What you share with <span class="cafeName"></span></h2>
+  <p id="nothing" class="muted hidden">Nothing. This card holds only a random number and your stamps.</p>
+  <form id="form" onsubmit="return false">
+    <label class="check"><input type="checkbox" id="shVisits"> <span>Let <span class="cafeName"></span> see when I visit</span></label>
+    <label>First name <input type="text" id="shName" maxlength="40" autocomplete="given-name"></label>
+    <label>Birthday
+      <span class="row"><select id="shDay" aria-label="Day"><option value="">Day</option></select>
+      <select id="shMonth" aria-label="Month"><option value="">Month</option></select></span></label>
+    <label class="check"><input type="checkbox" id="shOffers"> <span>Send me offers on my card and by email</span></label>
+    <label id="emailRow">Email <input type="email" id="shEmail" maxlength="100" autocomplete="email"></label>
+    <button id="save" type="button">Save</button>
+  </form>
+  <p id="noMore" class="muted hidden"><span class="cafeName"></span> is no longer collecting details. You can still change or remove what you shared.</p>
+
+  <h2>Your visits</h2>
+  <p id="noVisits" class="muted">None recorded.</p>
+  <ul id="visits"></ul>
+
+  <h2>Delete everything</h2>
+  <p>Removes your name, email, birthday and visit history now. Your stamp card keeps working.</p>
+  <button id="delete" type="button" class="secondary">Delete my details and visits</button>
+
+  <p class="muted" style="margin-top:1.5rem"><span class="cafeName"></span> and Comeagain can see what you share here.
+  <a href="privacy.html#premium">Privacy</a>. Keep this page to yourself: anyone with this link can see and change your details.</p>
+</section>
+<p class="powered">Powered by <a href="index.html"><img src="assets/mark.svg" alt="">Comeagain</a></p>
+
+<script type="module">
+import { call } from './api.js';
+import { applyTheme } from './brand.js';
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.hash.slice(1));
+const pass = params.get('p') || '';
+const t = params.get('t') || '';
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const show = (text, ok = false) => { $('msg').textContent = text; $('msg').className = `msg ${ok ? 'ok' : 'bad'}`; };
+const errors = {
+  bad_link: 'This link does not work. Open it again from the back of your card in your wallet.',
+  not_found: 'This card no longer exists.',
+  bad_email: 'Please check your email address, or untick offers.',
+  bad_birthday: 'Please pick both a day and a month, or leave both empty.',
+  bad_name: 'Please use a shorter name (up to 40 letters).',
+  premium_only: 'This café is no longer collecting details, so you can only remove things now.',
+  network: 'No connection. Check your internet and try again.',
+};
+
+for (let d = 1; d <= 31; d++) $('shDay').add(new Option(String(d), String(d).padStart(2, '0')));
+MONTHS.forEach((m, i) => $('shMonth').add(new Option(m, String(i + 1).padStart(2, '0'))));
+$('shOffers').addEventListener('change', () => $('emailRow').classList.toggle('hidden', !$('shOffers').checked));
+
+function fill(customer) {
+  const c = customer || {};
+  $('shVisits').checked = !!c.visits;
+  $('shOffers').checked = !!c.marketing;
+  $('shName').value = c.name || '';
+  $('shEmail').value = c.email || '';
+  const [m, d] = (c.birthday || '-').split('-');
+  $('shMonth').value = m || '';
+  $('shDay').value = d || '';
+  $('emailRow').classList.toggle('hidden', !c.marketing);
+  $('nothing').classList.toggle('hidden', !!customer);
+}
+
+function visits(list) {
+  $('visits').replaceChildren(...list.map((at) => {
+    const li = document.createElement('li');
+    li.textContent = new Date(at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    return li;
+  }));
+  $('noVisits').classList.toggle('hidden', list.length > 0);
+}
+
+async function load() {
+  if (!pass || !t) { show(errors.bad_link); return; }
+  const res = await call({ action: 'mydata', pass, t });
+  if (!res.ok) { show(errors[res.error] || 'Something went wrong. Please try again.'); return; }
+  const c = res.cafe;
+  applyTheme(c.color);
+  for (const el of document.querySelectorAll('.cafeName')) el.textContent = c.name;
+  document.title = `Your details: ${c.name}`;
+  $('title').textContent = c.name;
+  $('cardLine').textContent = `Your card: ${res.card.count} of ${res.card.target} stamps.`;
+  if (c.logoUrl) {
+    const img = document.createElement('img');
+    img.src = c.logoUrl;
+    img.alt = c.name;
+    $('logo').replaceWith(img);
+  } else {
+    $('logo').textContent = c.name.trim().charAt(0).toUpperCase();
+  }
+  $('noMore').classList.toggle('hidden', c.premium);
+  fill(res.customer);
+  visits(res.visits);
+  $('main').classList.remove('hidden');
+}
+
+$('save').addEventListener('click', async () => {
+  const day = $('shDay').value, month = $('shMonth').value;
+  if (Boolean(day) !== Boolean(month)) { show(errors.bad_birthday); return; }
+  const consent = {
+    visits: $('shVisits').checked, marketing: $('shOffers').checked, name: $('shName').value.trim(),
+    email: $('shOffers').checked ? $('shEmail').value.trim() : '', birthday: day && month ? `${month}-${day}` : '',
+  };
+  $('save').disabled = true;
+  const res = await call({ action: 'updatemydata', pass, t, consent });
+  $('save').disabled = false;
+  if (!res.ok) { show(errors[res.error] || 'Something went wrong. Please try again.'); return; }
+  fill(res.customer);
+  if (!consent.visits) visits([]);
+  show(res.customer ? 'Saved.' : 'Saved. You no longer share anything.', true);
+});
+
+$('delete').addEventListener('click', async () => {
+  if (!confirm('Delete your details and visit history? Your stamp card keeps working.')) return;
+  const res = await call({ action: 'deletemydata', pass, t });
+  if (!res.ok) { show(errors[res.error] || 'Something went wrong. Please try again.'); return; }
+  fill(null);
+  visits([]);
+  show('Deleted. Nothing about you is kept now.', true);
+});
+
+load();
+</script>
+</body>
+</html>

@@ -3,6 +3,7 @@
 # Secrets are set with `npx wrangler secret put NAME` and never stored here:
 #   SA_KEY_JSON      Google service-account key JSON (Wallet)
 #   APPLE_PASS_CERT, APPLE_PASS_KEY, APPLE_APNS_KEY, APPLE_AUTH_SECRET   iPhone passes (docs/apple-wallet-setup.md)
+#   CUSTOMER_LINK_SECRET  Premium: signs each customer's "Your details" link (/me.html)
 #   ADMIN_EMAILS     comma-separated Google accounts that see service alerts on start.html
 #                    (a secret only so the operator's email is not in this public repo)
 name = "comeagain"
@@ -32,7 +33,7 @@ database_id = "79bca8aa-2978-45f3-b10f-68ca525727f4"
 migrations_dir = "migrations"
 
 [triggers]
-crons = ["17 * * * *"]   # hourly housekeeping (old retry IDs, counters, alerts over 30 days)
+crons = ["*/10 * * * *"]   # Premium messages every 10 minutes; hourly housekeeping (old retry IDs, counters, alerts, old Premium data)
 
 # Stored logs: only what our code prints (timing lines: step names and ms; error stacks). Never request values.
 # Cloudflare's automatic per-request log is off: it would hold request details such as the visitor's address.

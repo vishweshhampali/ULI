@@ -4,7 +4,9 @@
  *
  * deps = {
  *   store            D1Store (see store.js)
- *   wallet           WalletProvider {setupCafe, createSaveLink, updateCount, markRedeemed}
+ *   wallet           WalletProvider {setupCafe, createSaveLink, updateCount, markRedeemed, addMessage}
+ *   customerToken(passId) async -> the token in a customer's "Your details" link (HMAC), or absent (link off)
+ *   defer(promise)   optional: finish work after the reply (ctx.waitUntil)
  *   now()            ms since epoch
  *   newId()          26-char Crockford base32 (128 random bits)
  *   newSecret()      32-char Crockford base32 (160 random bits)
@@ -126,6 +128,16 @@ export async function handleRequest(body, deps) {
     case 'logout': return logout(body, d);
     case 'logoutall': return logoutAll(body, d);
     case 'closecafe': return closeCafe(body, d);
+    case 'setplan': return setPlan(body, d);
+    case 'insights': return insights(body, d);
+    case 'customerlist': return customerList(body, d);
+    case 'sendmessage': return sendMessage(body, d);
+    case 'admincafes': return adminCafes(body, d);
+    case 'adminsetplan': return adminSetPlan(body, d);
+    case 'adminrefresh': return adminRefresh(body, d);
+    case 'mydata': return myData(body, d);
+    case 'updatemydata': return updateMyData(body, d);
+    case 'deletemydata': return deleteMyData(body, d);
     default: return { ok: false, error: 'unknown_action' };
   }
 }
@@ -157,6 +169,11 @@ async function join(body, deps) {
   const cafe = await deps.store.getCafe(String(body.cafe || ''));
   if (!cafe) return { ok: false, error: 'unknown_cafe' };
   const now = deps.now();
+  if (access(cafe, now) === 'expired') return { ok: false, error: 'subscription_needed' };
+  // Premium cafés may ask for details; only what the customer chose is kept. Basic cafés ignore it.
+  const premium = premiumOn(cafe, now);
+  const asked = premium ? cleanConsent(body.consent) : { consent: null };
+  if (asked.error) return { ok: false, error: asked.error };
   const perMinute = await deps.store.bump(`join:${cafe.id}:${Math.floor(now / 60000)}`, now + 120000);
   const perHour = await deps.store.bump(`joinh:${cafe.id}:${Math.floor(now / 3600000)}`, now + 7200000);
   if (perMinute > deps.config.joinsPerMinute) {
@@ -170,10 +187,15 @@ async function join(body, deps) {
   }
   const card = { cardId: deps.newId(), cafeId: cafe.id, passId: deps.newId(), count: 0, redeemed: false, lastStampAt: now, wallet: apple ? 'apple' : 'google' };
   await deps.store.insertCard(card);
+  if (asked.consent) {
+    await deps.store.putCustomer({ ...asked.consent, passId: card.passId, cafeId: cafe.id, consentAt: now, consentVersion: CONSENT_VERSION, updatedAt: now });
+  }
+  const meUrl = premium ? await meUrlOf(card.passId, deps) : null;
   let link;
-  const ok = await walletCall(deps, 'createSaveLink', async () => { link = await walletOf(card, deps).createSaveLink(card, branded(cafe, deps)); });
+  const ok = await walletCall(deps, 'createSaveLink', async () => { link = await walletOf(card, deps).createSaveLink({ ...card, meUrl }, branded(cafe, deps)); });
   if (!ok) {
     await deps.store.deleteCard(card.cardId);
+    if (asked.consent) await deps.store.deleteCustomer(card.passId);
     if (apple) await deps.store.deleteApplePass(card.passId);
     return { ok: false, error: 'wallet_error' };
   }
@@ -190,11 +212,29 @@ async function authCafe(body, deps) {
   return deps.store.cafeOfSession(await deps.sha256Hex(token), String(body.cafe || ''), now, now + SESSION_MS);
 }
 
+/** For the till: the signed-in owner's café, or an error answer (signed out, or the subscription has ended). */
+async function tillCafe(body, deps) {
+  const cafe = await authCafe(body, deps);
+  if (!cafe) return { error: { ok: false, error: 'unauthorised' } };
+  if (access(cafe, deps.now()) === 'expired') return { error: { ok: false, error: 'subscription_needed' } };
+  return { cafe };
+}
+
+/** Premium, opted in: what to record for this visit (written in the same trip as the stamp). */
+const visitOf = (cafe, card, found, now, stamps) => (premiumOn(cafe, now) && found.customer?.visits
+  ? { cafeId: cafe.id, passId: card.passId, at: now, stamps } : null);
+
+/** The card as the wallet should show it: with the "Your details" link while that applies. */
+async function forWallet(card, cafe, found, deps) {
+  const meUrl = premiumOn(cafe, deps.now()) || found.customer ? await meUrlOf(card.passId, deps) : null;
+  return meUrl ? { ...card, meUrl } : card;
+}
+
 /** The scanned card and its pass's saved rewards (one database trip). */
 async function findCard(parsed, cafe, deps) {
-  const { cards, saved } = await deps.store.cardWithSaved(parsed, cafe.id, deps.now());
+  const { cards, saved, customer } = await deps.store.cardWithSaved(parsed, cafe.id, deps.now());
   if (cards.length > 1) return { error: 'ambiguous' };
-  return { card: cards[0] || null, saved };
+  return { card: cards[0] || null, saved, customer };
 }
 
 /**
@@ -229,8 +269,8 @@ const passInfo = (saved, cafe) => ({ saved: saved.map((s) => s.expiresAt), canSa
 
 /** Staff scanned a card: its count and saved rewards, before choosing what to do. Changes nothing. */
 async function cardInfo(body, deps) {
-  const cafe = await authCafe(body, deps);
-  if (!cafe) return { ok: false, error: 'unauthorised' };
+  const { cafe, error: closed } = await tillCafe(body, deps);
+  if (closed) return closed;
   const parsed = parseCardInput(body.card);
   if (!parsed) return { ok: false, error: 'bad_code' };
   const found = await findCard(parsed, cafe, deps);
@@ -244,8 +284,8 @@ async function cardInfo(body, deps) {
 
 /** A full card: keep its reward for a later visit and start the next card. */
 async function saveReward(body, deps) {
-  const cafe = await authCafe(body, deps);
-  if (!cafe) return { ok: false, error: 'unauthorised' };
+  const { cafe, error: closed } = await tillCafe(body, deps);
+  if (closed) return closed;
   const parsed = parseCardInput(body.card);
   if (!parsed) return { ok: false, error: 'bad_code' };
   return once(body, cafe, deps, async () => {
@@ -258,17 +298,18 @@ async function saveReward(body, deps) {
     if (!canSave(cafe, found.saved)) return { ok: false, error: 'save_full' };
     const save = { expiresAt: now + cafe.saveDays * DAY_MS };
     const fresh = { cardId: deps.newId(), cafeId: cafe.id, passId: old.passId, count: 0, redeemed: false, lastStampAt: now, wallet: old.wallet };
-    const saved = await deps.store.completeAndCarry(old, fresh, cafe.target, now, save);
+    const saved = await deps.store.completeAndCarry(old, fresh, cafe.target, now, save, visitOf(cafe, old, found, now, 0));
     if (!saved) return { ok: false, error: 'redeemed' };
-    const synced = await walletCall(deps, 'markRedeemed', () => walletOf(old, deps).markRedeemed({ ...old, redeemed: true }, { ...fresh, saved }, branded(cafe, deps)));
+    const next = await forWallet({ ...fresh, saved }, cafe, found, deps);
+    const synced = await walletCall(deps, 'markRedeemed', () => walletOf(old, deps).markRedeemed({ ...old, redeemed: true }, next, branded(cafe, deps)));
     return { ok: true, card: cardView(fresh, cafe), rewardSaved: true, savedUntil: save.expiresAt, reward: branded(cafe, deps).reward, ...passInfo(saved, cafe), walletSynced: synced };
   });
 }
 
 /** Give one saved reward (the one that expires first). */
 async function useReward(body, deps) {
-  const cafe = await authCafe(body, deps);
-  if (!cafe) return { ok: false, error: 'unauthorised' };
+  const { cafe, error: closed } = await tillCafe(body, deps);
+  if (closed) return closed;
   const parsed = parseCardInput(body.card);
   if (!parsed) return { ok: false, error: 'bad_code' };
   return once(body, cafe, deps, async () => {
@@ -278,16 +319,18 @@ async function useReward(body, deps) {
     if (!card) return { ok: false, error: 'not_found' };
     if (card.cafeId !== cafe.id) return { ok: false, error: 'wrong_cafe' };
     if (card.redeemed) return { ok: false, error: 'redeemed' };
-    const saved = await deps.store.useSaved(card.passId, deps.now());
+    const now = deps.now();
+    const saved = await deps.store.useSaved(card.passId, now, visitOf(cafe, card, found, now, 0));
     if (!saved) return { ok: false, error: 'no_saved' };
-    const synced = await walletCall(deps, 'updateCount', () => walletOf(card, deps).updateCount({ ...card, saved }, branded(cafe, deps)));
+    const shown = await forWallet({ ...card, saved }, cafe, found, deps);
+    const synced = await walletCall(deps, 'updateCount', () => walletOf(card, deps).updateCount(shown, branded(cafe, deps)));
     return { ok: true, card: cardView(card, cafe), rewardUsed: true, reward: branded(cafe, deps).reward, ...passInfo(saved, cafe), walletSynced: synced };
   });
 }
 
 async function stamp(body, deps) {
-  const cafe = await authCafe(body, deps);
-  if (!cafe) return { ok: false, error: 'unauthorised' };
+  const { cafe, error: closed } = await tillCafe(body, deps);
+  if (closed) return closed;
   const parsed = parseCardInput(body.card);
   if (!parsed) return { ok: false, error: 'bad_code' };
   const n = body.stamps === undefined ? 1 : body.stamps;
@@ -310,19 +353,21 @@ async function stamp(body, deps) {
         const save = saveMode ? { expiresAt: now + cafe.saveDays * DAY_MS } : null;
         const full = { ...card, count: d.count, redeemed: true, lastStampAt: now };
         const fresh = { cardId: deps.newId(), cafeId: cafe.id, passId: card.passId, count: d.carry, redeemed: false, lastStampAt: now, wallet: card.wallet };
-        const saved = await deps.store.completeAndCarry(card, fresh, cafe.target, now, save);
+        const saved = await deps.store.completeAndCarry(card, fresh, cafe.target, now, save, visitOf(cafe, card, found, now, n));
         if (!saved) continue;
-        const synced = await walletCall(deps, 'markRedeemed', () => walletOf(card, deps).markRedeemed(full, { ...fresh, saved }, branded(cafe, deps)));
+        const next = await forWallet({ ...fresh, saved }, cafe, found, deps);
+        const synced = await walletCall(deps, 'markRedeemed', () => walletOf(card, deps).markRedeemed(full, next, branded(cafe, deps)));
         return {
           ok: true, card: cardView(fresh, cafe), added, carried: d.carry, reward,
           ...(save ? { rewardSaved: true, savedUntil: save.expiresAt } : { rewardGiven: true }),
           ...passInfo(saved, cafe), walletSynced: synced,
         };
       }
-      if (!(await deps.store.stampIf(card, d.count, now))) continue; // changed under us: read again
+      if (!(await deps.store.stampIf(card, d.count, now, visitOf(cafe, card, found, now, n)))) continue; // changed under us: read again
       const updated = { ...card, count: d.count, lastStampAt: now };
       const saved = found.saved; // a stamp does not change saved rewards
-      const synced = await walletCall(deps, 'updateCount', () => walletOf(card, deps).updateCount({ ...updated, saved }, branded(cafe, deps)));
+      const shown = await forWallet({ ...updated, saved }, cafe, found, deps);
+      const synced = await walletCall(deps, 'updateCount', () => walletOf(card, deps).updateCount(shown, branded(cafe, deps)));
       return { ok: true, card: cardView(updated, cafe), added, reward, ...passInfo(saved, cafe), walletSynced: synced };
     }
     return { ok: false, error: 'in_progress' };
@@ -330,8 +375,8 @@ async function stamp(body, deps) {
 }
 
 async function redeem(body, deps) {
-  const cafe = await authCafe(body, deps);
-  if (!cafe) return { ok: false, error: 'unauthorised' };
+  const { cafe, error: closed } = await tillCafe(body, deps);
+  if (closed) return closed;
   const parsed = parseCardInput(body.card);
   if (!parsed) return { ok: false, error: 'bad_code' };
 
@@ -342,10 +387,12 @@ async function redeem(body, deps) {
     const d = decideRedeem(old, cafe.id, cafe.target);
     if (!d.ok) return d;
     // Same wallet pass, new card ID and barcode: an old screenshot is refused from now on.
-    const fresh = { cardId: deps.newId(), cafeId: cafe.id, passId: old.passId, count: 0, redeemed: false, lastStampAt: deps.now(), wallet: old.wallet };
-    const saved = await deps.store.redeemSwap(old, fresh, cafe.target, deps.now());
+    const now = deps.now();
+    const fresh = { cardId: deps.newId(), cafeId: cafe.id, passId: old.passId, count: 0, redeemed: false, lastStampAt: now, wallet: old.wallet };
+    const saved = await deps.store.redeemSwap(old, fresh, cafe.target, now, visitOf(cafe, old, found, now, 0));
     if (!saved) return { ok: false, error: 'redeemed' };
-    const synced = await walletCall(deps, 'markRedeemed', () => walletOf(old, deps).markRedeemed({ ...old, redeemed: true }, { ...fresh, saved }, branded(cafe, deps)));
+    const next = await forWallet({ ...fresh, saved }, cafe, found, deps);
+    const synced = await walletCall(deps, 'markRedeemed', () => walletOf(old, deps).markRedeemed({ ...old, redeemed: true }, next, branded(cafe, deps)));
     return { ok: true, card: cardView(fresh, cafe), ...passInfo(saved, cafe), walletSynced: synced };
   });
 }
@@ -408,11 +455,20 @@ export const branded = (cafe, deps) => ({
   logoUrl: logoUrlOf(cafe, deps),
 });
 
-const publicView = (c) => ({
+/** What anyone may see about a café (join page, poster). `open`: taking new cards and stamps. */
+const publicView = (c, now) => ({
   id: c.id, name: c.name, target: c.target, reward: c.reward, color: c.color, logoUrl: c.logoUrl,
   saveMax: c.saveMax ?? 3, saveDays: c.saveDays ?? 30,
+  premium: premiumOn(c, now), open: access(c, now) !== 'expired',
 });
-const ownerView = (c, deps) => publicView(branded(c, deps));
+/** The owner's view adds the plan and its dates. */
+const ownerView = (c, deps) => {
+  const now = deps.now();
+  return {
+    ...publicView(branded(c, deps), now),
+    plan: c.plan || 'basic', access: access(c, now), trialEndsAt: c.trialEndsAt ?? null, paidUntil: c.paidUntil ?? null,
+  };
+};
 
 function cleanReward(r) {
   const s = String(r ?? '').replace(/\s+/g, ' ').trim();
@@ -458,7 +514,7 @@ function brandingOf(body) {
 async function cafeInfo(body, deps) {
   const cafe = await deps.store.getCafe(String(body.cafe || ''));
   if (!cafe) return { ok: false, error: 'unknown_cafe' };
-  return { ok: true, cafe: ownerView(cafe, deps), apple: !!deps.apple };
+  return { ok: true, cafe: publicView(branded(cafe, deps), deps.now()), apple: !!deps.apple };
 }
 
 function cleanName(name) {
@@ -493,6 +549,7 @@ async function signup(body, deps) {
   const secret = deps.newSecret(); // secret_hash is required by the table; staff links are retired, so it's never handed out
   const cafe = {
     id, name, target, secretHash: await deps.sha256Hex(secret), ownerEmail: email, createdAt: now,
+    plan: 'basic', trialEndsAt: now + TRIAL_MS, paidUntil: null,
     reward: brand.fields.reward ?? null, color: brand.fields.color ?? null, logoVersion: 0,
     saveMax: brand.fields.saveMax ?? 3, saveDays: brand.fields.saveDays ?? 30,
   };
@@ -522,7 +579,10 @@ async function myCafes(body, deps) {
   const email = await owner(body, deps);
   if (!email) return { ok: false, error: 'signin' };
   const res = { ok: true, email, cafes: (await deps.store.cafesByOwner(email)).map((c) => ownerView(c, deps)) };
-  if (deps.config.adminEmails.includes(email)) res.alerts = await deps.store.recentAlerts(deps.now() - ALERTS_SHOWN_MS);
+  if (deps.config.adminEmails.includes(email)) {
+    res.admin = true;
+    res.alerts = await deps.store.recentAlerts(deps.now() - ALERTS_SHOWN_MS);
+  }
   return res;
 }
 
@@ -608,3 +668,319 @@ async function closeCafe(body, deps) {
   const removed = await deps.store.closeCafe(cafe.id);
   return { ok: true, removed };
 }
+
+// ---------- plans: Basic and Premium, 30-day trial ----------
+
+export const TRIAL_MS = 30 * DAY_MS;
+export const PLANS = ['basic', 'premium'];
+/** 'paid' while paid up, 'trial' during the free trial, else 'expired' (no new cards or stamps; data kept). */
+export function access(cafe, now) {
+  if (cafe.paidUntil && now < cafe.paidUntil) return 'paid';
+  if (cafe.trialEndsAt && now < cafe.trialEndsAt) return 'trial';
+  return 'expired';
+}
+/** Premium features run while the café is on Premium and paid up (or in its trial). */
+export const premiumOn = (cafe, now) => cafe.plan === 'premium' && access(cafe, now) !== 'expired';
+
+/** The owner picks Basic or Premium during the trial. After it, plans change through the operator (payments come later). */
+async function setPlan(body, deps) {
+  const { cafe, error } = await ownedCafe(body, deps);
+  if (error) return { ok: false, error };
+  const plan = String(body.plan || '');
+  if (!PLANS.includes(plan)) return { ok: false, error: 'bad_plan' };
+  const now = deps.now();
+  if (access(cafe, now) !== 'trial') return { ok: false, error: 'trial_over' };
+  await deps.store.setPlan(cafe.id, { plan }, now);
+  return { ok: true, cafe: ownerView({ ...cafe, plan, basicSince: plan === 'basic' && cafe.plan === 'premium' ? now : cafe.basicSince }, deps) };
+}
+
+/** The operator: every café with its plan, and Premium totals (numbers only). */
+async function adminCafes(body, deps) {
+  const email = await owner(body, deps);
+  if (!email) return { ok: false, error: 'signin' };
+  if (!deps.config.adminEmails.includes(email)) return { ok: false, error: 'not_admin' };
+  const now = deps.now();
+  const cafes = (await deps.store.allCafes()).map((c) => ({
+    id: c.id, name: c.name, ownerEmail: c.ownerEmail, plan: c.plan, access: access(c, now),
+    trialEndsAt: c.trialEndsAt, paidUntil: c.paidUntil, createdAt: c.createdAt,
+  }));
+  return { ok: true, cafes, premium: await deps.store.premiumTotals(now - 30 * DAY_MS) };
+}
+
+/** The operator re-sends every café's card design to Google Wallet (e.g. after the default logo changed). */
+async function adminRefresh(body, deps) {
+  const email = await owner(body, deps);
+  if (!email) return { ok: false, error: 'signin' };
+  if (!deps.config.adminEmails.includes(email)) return { ok: false, error: 'not_admin' };
+  const failed = [];
+  const cafes = await deps.store.allCafes();
+  for (const c of cafes) {
+    if (!(await walletCall(deps, 'setupCafe', () => deps.wallet.setupCafe(branded(c, deps))))) failed.push(c.id);
+  }
+  return { ok: true, cafes: cafes.length, failed };
+}
+
+/** The operator records a payment by hand: plan, and paid until (+1 month, +1 year, a date, or cleared). */
+async function adminSetPlan(body, deps) {
+  const email = await owner(body, deps);
+  if (!email) return { ok: false, error: 'signin' };
+  if (!deps.config.adminEmails.includes(email)) return { ok: false, error: 'not_admin' };
+  const cafe = await deps.store.getCafe(String(body.cafe || ''));
+  if (!cafe) return { ok: false, error: 'unknown_cafe' };
+  const now = deps.now();
+  const change = {};
+  if (body.plan !== undefined) {
+    if (!PLANS.includes(body.plan)) return { ok: false, error: 'bad_plan' };
+    change.plan = body.plan;
+  }
+  if (body.extend === 'month' || body.extend === 'year') {
+    const from = new Date(Math.max(now, cafe.paidUntil || 0));
+    if (body.extend === 'month') from.setUTCMonth(from.getUTCMonth() + 1); else from.setUTCFullYear(from.getUTCFullYear() + 1);
+    change.paidUntil = from.getTime();
+  } else if (body.paidUntil === null) {
+    change.paidUntil = null;
+  } else if (body.paidUntil !== undefined) {
+    const t = Number(body.paidUntil);
+    if (!Number.isFinite(t) || t < 0) return { ok: false, error: 'bad_date' };
+    change.paidUntil = t;
+  }
+  if (!Object.keys(change).length) return { ok: false, error: 'nothing_to_change' };
+  await deps.store.setPlan(cafe.id, change, now);
+  const next = { ...cafe, ...change };
+  return { ok: true, cafe: { id: next.id, name: next.name, plan: next.plan, access: access(next, now), trialEndsAt: next.trialEndsAt, paidUntil: next.paidUntil } };
+}
+
+// ---------- Premium: opt-in customer details, visits, insights, messages ----------
+
+/** Shown with the join form and stored with each opt-in, so we know which wording a customer agreed to. */
+export const CONSENT_VERSION = '2026-12-13';
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/** What a customer chose to share: {consent} (null = nothing) or {error}. An email is kept only with offers. */
+export function cleanConsent(c) {
+  if (!c || typeof c !== 'object') return { consent: null };
+  const visits = c.visits === true;
+  const marketing = c.marketing === true;
+  const text = (v) => (v === undefined || v === null ? '' : String(v).replace(/\s+/g, ' ').trim());
+  const name = text(c.name) || null;
+  if (name && name.length > 40) return { error: 'bad_name' };
+  let email = text(c.email).toLowerCase() || null;
+  if (email && (email.length > 100 || !EMAIL_RE.test(email))) return { error: 'bad_email' };
+  if (!marketing) email = null;
+  let birthday = text(c.birthday) || null;
+  if (birthday) {
+    const m = /^(\d{2})-(\d{2})$/.exec(birthday);
+    if (!m || +m[1] < 1 || +m[1] > 12 || +m[2] < 1 || +m[2] > MONTH_DAYS[+m[1] - 1]) return { error: 'bad_birthday' };
+  }
+  if (!visits && !marketing && !name && !birthday) return { consent: null };
+  return { consent: { visits, marketing, name, email, birthday } };
+}
+
+/** The customer's own page for this card: see, change or delete what they shared. */
+async function meUrlOf(passId, deps) {
+  if (!deps.customerToken || !deps.config.publicBase) return null;
+  return `${deps.config.publicBase}/me.html#p=${passId}&t=${await deps.customerToken(passId)}`;
+}
+
+async function premiumCafe(body, deps) {
+  const { cafe, error } = await ownedCafe(body, deps);
+  if (error) return { error };
+  if (!premiumOn(cafe, deps.now())) return { error: 'premium_only' };
+  return { cafe };
+}
+
+// Dates and hours as the café sees them (UK time, summer time included).
+const LONDON = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
+function london(ms) {
+  const p = Object.fromEntries(LONDON.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, md: `${p.month}-${p.day}`, hour: Number(p.hour) };
+}
+
+/** Premium dashboard numbers. Visits only of customers who opted in. */
+async function insights(body, deps) {
+  const { cafe, error } = await premiumCafe(body, deps);
+  if (error) return { ok: false, error };
+  const now = deps.now();
+  const since = now - 30 * DAY_MS;
+  const [recent, stats, customers, messages, recipients] = await Promise.all([
+    deps.store.visitsOfCafeSince(cafe.id, since),
+    deps.store.visitStatsOfCafe(cafe.id),
+    deps.store.customersOfCafe(cafe.id),
+    deps.store.messagesOfCafe(cafe.id),
+    deps.store.messageRecipients(cafe.id),
+  ]);
+  // Visitors per day (a card counts once a day), busiest hours, and regulars (4+ visit days in 30 days).
+  const dayKeys = Array.from({ length: 30 }, (_, i) => london(now - (29 - i) * DAY_MS).date);
+  const perDay = new Map(dayKeys.map((d) => [d, new Set()]));
+  const hours = new Array(24).fill(0);
+  const daysOf = new Map();
+  let stamps = 0;
+  for (const v of recent) {
+    const t = london(v.at);
+    perDay.get(t.date)?.add(v.passId);
+    hours[t.hour] += 1;
+    stamps += v.stamps;
+    if (!daysOf.has(v.passId)) daysOf.set(v.passId, new Set());
+    daysOf.get(v.passId).add(t.date);
+  }
+  const regulars = [...daysOf.values()].filter((d) => d.size >= 4).length;
+  const lapsed = stats.filter((s) => s.lastAt < since).length;
+  // New opted-in customers per week, last 8 weeks (oldest first).
+  const weeks = new Array(8).fill(0);
+  for (const c of customers) {
+    const w = Math.floor((now - c.consentAt) / (7 * DAY_MS));
+    if (w >= 0 && w < 8) weeks[7 - w] += 1;
+  }
+  // Birthdays in the next 7 days (today included).
+  const soon = new Map(Array.from({ length: 7 }, (_, i) => [london(now + i * DAY_MS).md, i]));
+  const birthdays = customers.filter((c) => c.birthday && soon.has(c.birthday))
+    .map((c) => ({ name: c.name || 'A customer', birthday: c.birthday, inDays: soon.get(c.birthday) }))
+    .sort((a, b) => a.inDays - b.inDays);
+  return {
+    ok: true,
+    optedIn: customers.length,
+    sharingVisits: customers.filter((c) => c.visits).length,
+    offers: customers.filter((c) => c.marketing).length,
+    emails: customers.filter((c) => c.marketing && c.email).length,
+    days: dayKeys.map((d) => ({ date: d, visitors: perDay.get(d).size })),
+    hours, stamps, visits: recent.length, regulars, lapsed, newPerWeek: weeks, birthdays,
+    messages, recipients,
+  };
+}
+
+/** Premium: the opted-in customers, for the café's own spreadsheet. */
+async function customerList(body, deps) {
+  const { cafe, error } = await premiumCafe(body, deps);
+  if (error) return { ok: false, error };
+  const [customers, stats] = await Promise.all([deps.store.customersOfCafe(cafe.id), deps.store.visitStatsOfCafe(cafe.id)]);
+  const byPass = new Map(stats.map((s) => [s.passId, s]));
+  return {
+    ok: true,
+    customers: customers.map((c) => ({
+      customer: c.passId.slice(0, 6), name: c.name || '', email: c.marketing ? c.email || '' : '', birthday: c.birthday || '',
+      offers: c.marketing, visitsShared: c.visits, visits: byPass.get(c.passId)?.visits || 0,
+      lastVisit: byPass.get(c.passId)?.lastAt || null, joined: c.consentAt,
+    })),
+  };
+}
+
+const MESSAGES_PER_WEEK = 2;
+export const MESSAGE_BATCH = 40;
+
+/** Premium: a short message on the cards of customers who asked for offers (Google Wallet shows a notification). */
+async function sendMessage(body, deps) {
+  const { cafe, error } = await premiumCafe(body, deps);
+  if (error) return { ok: false, error };
+  const header = String(body.header || '').replace(/\s+/g, ' ').trim();
+  const text = String(body.body || '').replace(/\s+/g, ' ').trim();
+  if (header.length < 2 || header.length > 40 || text.length < 2 || text.length > 200) return { ok: false, error: 'bad_message' };
+  const now = deps.now();
+  const week = Math.floor(now / (7 * DAY_MS));
+  if (!(await deps.store.messageRecipients(cafe.id))) return { ok: false, error: 'no_recipients' };
+  const sentThisWeek = await deps.store.bump(`msg:${cafe.id}:${week}`, (week + 2) * 7 * DAY_MS);
+  if (sentThisWeek > MESSAGES_PER_WEEK) return { ok: false, error: 'message_limit' };
+  const { total } = await deps.store.queueMessage(cafe.id, header, text, now);
+  // The first batch goes out after the reply; the cron sends the rest every 10 minutes.
+  const work = processMessages(deps, MESSAGE_BATCH);
+  if (deps.defer) deps.defer(work); else await work;
+  return { ok: true, total };
+}
+
+/** Sends up to `limit` queued messages. Passes whose card is gone, or cafés no longer on Premium, are skipped. */
+export async function processMessages(deps, limit = MESSAGE_BATCH) {
+  const rows = await deps.store.nextMessages(limit);
+  const cafes = new Map();
+  let sent = 0;
+  for (const r of rows) {
+    if (!cafes.has(r.cafeId)) cafes.set(r.cafeId, await deps.store.getCafe(r.cafeId));
+    const cafe = cafes.get(r.cafeId);
+    let ok = false;
+    if (cafe && r.cardId && premiumOn(cafe, deps.now())) {
+      const card = { cardId: r.cardId, passId: r.passId, cafeId: r.cafeId };
+      ok = await walletCall(deps, 'addMessage', () => deps.wallet.addMessage(card, branded(cafe, deps), { id: `m${r.messageId}`, header: r.header, body: r.body }));
+    }
+    await deps.store.messageDone(r.messageId, r.passId, ok);
+    if (ok) sent += 1;
+  }
+  return { tried: rows.length, sent };
+}
+
+/** The cron (every 10 minutes): queued messages; housekeeping once an hour. */
+export async function runCron(deps, now, { housekeeping = true } = {}) {
+  await processMessages(deps, MESSAGE_BATCH);
+  if (housekeeping) await deps.store.cleanup(now);
+}
+
+// ---------- the customer's own page (/me.html): see, change or delete what they shared ----------
+
+const PASS_RE = /^[0-9A-Z]{26}$/;
+/** The pass, if the link's token is right. Compared as hashes so timing says nothing about the token. */
+async function myPass(body, deps) {
+  const pass = String(body.pass || '');
+  const t = String(body.t || '');
+  if (!deps.customerToken || !PASS_RE.test(pass) || !t) return null;
+  const good = await deps.customerToken(pass);
+  return (await deps.sha256Hex(t)) === (await deps.sha256Hex(good)) ? pass : null;
+}
+
+async function myCard(pass, deps) {
+  const cards = await deps.store.cardsOfPass(pass);
+  return cards.find((c) => !c.redeemed) || cards[0] || null;
+}
+
+async function myData(body, deps) {
+  const pass = await myPass(body, deps);
+  if (!pass) return { ok: false, error: 'bad_link' };
+  const card = await myCard(pass, deps);
+  if (!card) return { ok: false, error: 'not_found' };
+  const cafe = await deps.store.getCafe(card.cafeId);
+  if (!cafe) return { ok: false, error: 'not_found' };
+  const [customer, visits] = await Promise.all([deps.store.getCustomer(pass), deps.store.visitsOfPass(pass)]);
+  return {
+    ok: true,
+    cafe: publicView(branded(cafe, deps), deps.now()),
+    card: { count: card.count, target: cafe.target },
+    customer: customer && {
+      visits: customer.visits, marketing: customer.marketing, name: customer.name, email: customer.email,
+      birthday: customer.birthday, since: customer.consentAt,
+    },
+    visits: visits.map((v) => v.at),
+  };
+}
+
+async function updateMyData(body, deps) {
+  const pass = await myPass(body, deps);
+  if (!pass) return { ok: false, error: 'bad_link' };
+  const card = await myCard(pass, deps);
+  if (!card) return { ok: false, error: 'not_found' };
+  const cafe = await deps.store.getCafe(card.cafeId);
+  if (!cafe) return { ok: false, error: 'not_found' };
+  const asked = cleanConsent(body.consent);
+  if (asked.error) return { ok: false, error: asked.error };
+  const now = deps.now();
+  const before = await deps.store.getCustomer(pass);
+  if (!asked.consent) {
+    await deps.store.deleteCustomer(pass);
+    return { ok: true, customer: null };
+  }
+  // Sharing more is only possible while the café is on Premium; taking things back always is.
+  if (!premiumOn(cafe, now)) {
+    const more = (k) => asked.consent[k] && !(before && before[k]);
+    if (!before || more('visits') || more('marketing') || (asked.consent.name && !before.name) || (asked.consent.birthday && !before.birthday)
+      || (asked.consent.email && !before.email)) return { ok: false, error: 'premium_only' };
+  }
+  await deps.store.putCustomer({
+    ...asked.consent, passId: pass, cafeId: cafe.id, consentAt: now, consentVersion: CONSENT_VERSION, updatedAt: now,
+  });
+  if (before?.visits && !asked.consent.visits) await deps.store.deleteVisitsOf(pass);
+  return { ok: true, customer: { ...asked.consent, since: now } };
+}
+
+async function deleteMyData(body, deps) {
+  const pass = await myPass(body, deps);
+  if (!pass) return { ok: false, error: 'bad_link' };
+  await deps.store.deleteCustomer(pass);
+  return { ok: true };
+}
+

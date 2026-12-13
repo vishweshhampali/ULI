@@ -8,7 +8,7 @@
  * Bindings (wrangler.toml / secrets): DB, ISSUER_ID, SA_KEY_JSON*,
  * GOOGLE_CLIENT_ID, PAGES_BASE, ALLOWED_ORIGINS (optional; none set: same-origin only), ADMIN_EMAILS.   (* = secret, never in the repo)
  */
-import { handleRequest, base32Encode } from './core.js';
+import { handleRequest, base32Encode, runCron } from './core.js';
 import { D1Store } from './store.js';
 import { GoogleWalletProvider } from './wallet.js';
 import { AppleWalletProvider, appleConfigured } from './apple.js';
@@ -61,6 +61,20 @@ async function assetBytes(env, path) {
 
 const logTiming = (timer, fields) => console.log(JSON.stringify({ ...fields, totalMs: timer.total(), steps: timer.steps.map(([n, ms]) => `${n} ${ms}`) })); // room for a logo (at most 200 KB, sent as base64)
 
+/** Premium: the token in a customer's "Your details" link, HMAC of the pass ID. Off without CUSTOMER_LINK_SECRET. */
+const tokenKeys = new Map();
+function customerTokenFn(env) {
+  const secret = env.CUSTOMER_LINK_SECRET;
+  if (!secret) return undefined;
+  if (!tokenKeys.has(secret)) {
+    tokenKeys.set(secret, crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']));
+  }
+  return async (passId) => {
+    const sig = await crypto.subtle.sign('HMAC', await tokenKeys.get(secret), new TextEncoder().encode(`me:${passId}`));
+    return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 40);
+  };
+}
+
 export function makeDeps(env, overrides = {}, publicBase = '', timer = null) {
   const pages = (env.PAGES_BASE || '').replace(/\/$/, '');
   const raw = D1Store(env.DB);
@@ -85,10 +99,11 @@ export function makeDeps(env, overrides = {}, publicBase = '', timer = null) {
     wallet: overrides.wallet || GoogleWalletProvider({
       issuerId: env.ISSUER_ID,
       saKeyJson: env.SA_KEY_JSON,
-      logoUrl: env.LOGO_URL || `${pages}/assets/logo.png`,
+      logoUrl: env.LOGO_URL || `${pages}/assets/default-logo.png`,
       gridBaseUrl: pages ? `${pages}/assets/grid` : null,
       fetchFn: timedFetch,
     }),
+    customerToken: customerTokenFn(env),
     now: () => Date.now(),
     newId: () => base32Encode(randomBytes(16)),
     newSecret: () => base32Encode(randomBytes(20)),
@@ -179,7 +194,11 @@ export default {
     }
   },
 
-  async scheduled(event, env) {
-    await D1Store(env.DB).cleanup(Date.now());
+  // Every 10 minutes: queued Premium messages. Housekeeping once an hour (the run between :10 and :19).
+  async scheduled(event, env, ctx) {
+    const now = event?.scheduledTime || Date.now();
+    const minute = new Date(now).getUTCMinutes();
+    const pages = (env.PAGES_BASE || '').replace(/\/$/, '');
+    await runCron(makeDeps(env, {}, pages), now, { housekeeping: minute >= 10 && minute < 20 });
   },
 };

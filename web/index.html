@@ -34,6 +34,8 @@
   .price p { color: #d0d0d0; }
   .price .big small { font-size: 1rem; font-weight: 700; letter-spacing: 0; color: #d0d0d0; }
   .price button { margin-top: .8rem; }
+  .priceGrid { display: grid; gap: 1rem; }
+  @media (min-width: 44rem) { .priceGrid { grid-template-columns: 1fr 1fr; } }
   .incl { padding: 0; margin: .9rem 0 .2rem; }
   .incl li { list-style: none; padding: .3rem 0 .3rem 1.5rem; position: relative; color: #fff; }
   .incl li::before { content: ""; position: absolute; left: .1rem; top: .65rem; width: .8rem; height: .4rem; border-left: 3px solid #e07a6f; border-bottom: 3px solid #e07a6f; transform: rotate(-45deg); }
@@ -57,10 +59,10 @@
   <h1>Turn first visits into <em>regulars.</em></h1>
   <p class="lead">A stamp card that lives in your customers' Google Wallet. Set up in two minutes. No app, no hardware, no forms for your customers.</p>
   <div class="cta">
-    <a href="start.html"><button class="big">Start free</button></a>
+    <a href="start.html"><button class="big">Start your free month</button></a>
     <a href="#how"><button class="big secondary">How it works</button></a>
   </div>
-  <p class="hint">£20 a month, no contract. Free while we're in pilot.</p>
+  <p class="hint">30 days free, then from £20 a month. No contract.</p>
 </div>
 
 <div id="demo"></div>
@@ -90,11 +92,12 @@
 
 <section id="pricing">
   <p class="eyebrow">Pricing</p>
-  <h2>One café, one simple price</h2>
+  <h2>Two simple plans, 30 days free</h2>
+  <div class="priceGrid">
   <div class="price">
-    <p class="eyebrow">Per café</p>
+    <p class="eyebrow">Basic</p>
     <div class="big">£20<small> / month</small></div>
-    <p>Pay as you go, month by month. No contract, no set-up fee. Free while we're in pilot.</p>
+    <p>Everything you need for a stamp card, with no customer data at all.</p>
     <ul class="incl">
       <li>Unlimited customers, stamps and rewards</li>
       <li>Your logo, colour and reward on the card</li>
@@ -102,29 +105,47 @@
       <li>Stamp from any phone, on as many phones as you like</li>
       <li>Dashboard and spreadsheet download</li>
     </ul>
-    <a href="start.html"><button>Start free</button></a>
+    <a href="start.html"><button>Start your free month</button></a>
+  </div>
+  <div class="price">
+    <p class="eyebrow">Premium</p>
+    <div class="big">£30<small> / month</small></div>
+    <p>Get to know your regulars. Customers choose what to share.</p>
+    <ul class="incl">
+      <li>Everything in Basic</li>
+      <li>Optional name, email and birthday when customers join</li>
+      <li>Regulars, busy hours and who stopped coming</li>
+      <li>Birthday reminders and a customer list to download</li>
+      <li>Send offers to customers' cards (up to 2 a week)</li>
+    </ul>
+    <a href="start.html"><button>Start your free month</button></a>
+  </div>
   </div>
   <ul class="points">
     <li><b>No contract</b><span>Pay for the months you use it. Nothing to sign.</span></li>
     <li><b>Join any time</b><span>Sign in with Google and your card is ready in two minutes.</span></li>
     <li><b>Leave any time</b><span>Stop paying when you like. Download your card list and close your café from the dashboard.</span></li>
-    <li><b>No per-customer fees</b><span>The same £20, however many regulars you win.</span></li>
+    <li><b>No per-customer fees</b><span>The same price, however many regulars you win.</span></li>
+    <li><b>30 days free</b><span>Try either plan with real customers. Nothing to pay up front, no card details asked.</span></li>
   </ul>
 </section>
 
 <section>
   <p class="eyebrow">Questions</p>
   <details><summary>Do my customers need an app or an account?</summary>
-    <p>No. They scan your poster and add the card to Google Wallet, which is already on Android phones. We never ask who they are.</p></details>
+    <p>No. They scan your poster and add the card to Google Wallet, which is already on Android phones. On Basic we never ask who they are.
+      On Premium they may share a name, email or birthday if they want to, and can skip it with one tap.</p></details>
   <details><summary>What about iPhones?</summary>
     <p>Google Wallet only for now. Apple Wallet is on the way.</p></details>
   <details><summary>What do you store about my customers?</summary>
-    <p>A random card number, the stamp count and the time of the last stamp. Nothing that says who they are.
-      <a href="privacy.html">Read the privacy page</a>.</p></details>
+    <p>On Basic: a random card number, the stamp count and the time of the last stamp. Nothing that says who they are.
+      On Premium, also what each customer chose to share (name, email, birthday, visits), which they can change or delete
+      any time from a link on their card. <a href="privacy.html">Read the privacy page</a>.</p></details>
   <details><summary>What do I need at the café?</summary>
     <p>Any phone with a camera for stamping, and a printer for the poster.</p></details>
   <details><summary>What does it cost?</summary>
-    <p>£20 a month per café, paid monthly, with no contract and no fees per customer. It's free while we're in pilot, and we'll tell you at least 30 days before paid months start. Nothing is charged unless you choose to continue.
+    <p>Basic is £20 a month per café and Premium is £30, paid monthly, with no contract and no fees per customer.
+      Every café starts with 30 days free. If you don't pay after the trial, new cards and stamps pause; nothing is charged automatically.
       <a href="terms.html">Read the terms</a>.</p></details>
   <details><summary>Can someone stamp their own card?</summary>
     <p>No. Only a phone signed in with your café's Google account can stamp, and a card can only be scanned once a minute.</p></details>

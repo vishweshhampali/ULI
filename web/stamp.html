@@ -102,6 +102,7 @@ if (staff) localStorage.setItem('stampCafe', staff.cafe);
 const auth = () => ({ session: staff.session });
 
 const ERRORS = {
+  subscription_needed: 'Your Comeagain free trial has ended, so stamps are paused. Open the dashboard to see your plan.',
   unauthorised: 'Your sign-in has ended, or this café belongs to another account. Tap Dashboard and sign in again.',
   not_found: 'Card not found. Check the code and try again.',
   wrong_cafe: 'This card belongs to a different café.',
@@ -198,7 +199,7 @@ async function loadInfo(card) {
   const res = await call({ action: 'cardinfo', cafe: staff.cafe, ...auth(), card });
   if (current !== card) return; // staff moved on
   if (!res.ok) {
-    if (['wrong_cafe', 'redeemed', 'not_found'].includes(res.error)) {
+    if (['wrong_cafe', 'redeemed', 'not_found', 'subscription_needed'].includes(res.error)) {
       $('cardState').textContent = ERRORS[res.error];
       $('cardState').classList.remove('hidden');
     }

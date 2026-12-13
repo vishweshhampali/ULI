@@ -274,3 +274,16 @@ Cloudflare Workers + D1 for the live backend.
 - Fewer sequential trips: the session and café are read in one query (`cafeOfSession`), the card and its saved rewards in one batch (`cardWithSaved`), and the reward writes return the saved rewards in the same batch. The stored answer for retries is written after the reply (`ctx.waitUntil`); a repeat that arrives before then is told to retry. A scan check is 2 trips (was 4) and a stamp 4 (was 7). A test pins these counts.
 - Smart Placement is not turned on: with the database in Western Europe, UK requests already run at a nearby Cloudflare site, so there is little to gain and it would make timings less predictable.
 
+## Plans, trial and Premium customer data (2026-12-13)
+- **Owner's decision:** two plans, Basic £20 and Premium £30 a month per café. The free pilot ends, and every café gets a 30-day free trial instead. After the trial, an unpaid café stops taking new cards and stamps (`subscription_needed`), but nothing is deleted and passes keep showing their stamps. Until card payments exist, the operator (`ADMIN_EMAILS`) records payments in the dashboard (`adminsetplan`: +1 month, +1 year, set the plan).
+- **Owner's decision:** Premium deliberately relaxes the original "no personal data, no push" rule, for Premium cafés only and only with each customer's opt-in. Basic is unchanged.
+  - On the join page a customer may share their visits, first name, birthday (day and month) and offers (card messages, plus email if given). Everything starts unticked, and "Just the card, no details" skips it all.
+  - Consent is stored with its time and wording version (`CONSENT_VERSION`).
+  - An email is kept only together with offers.
+- **Joint controllers (owner's decision):** both the café and Comeagain may use the data. The privacy page and the terms say so. Comeagain's own view is aggregate only (`admincafes` totals).
+- **Customer self-service:** each Premium pass carries a "Your details and privacy" link (Google `linksModuleData`, Apple back field) to `/me.html#p=<pass>&t=<HMAC(CUSTOMER_LINK_SECRET, pass)>`. It's in the fragment, so the token is never sent in a request line. From there a customer can see, change, stop sharing or delete everything. After a café leaves Premium they can only take things back.
+- **Visits** are written in the same D1 batch as the stamp or reward, guarded so a visit exists only if the write happened. A stamp is still 4 trips.
+- **Card messages:** `POST loyaltyObject/{id}/addMessage` with `TEXT_AND_NOTIFY`, only to opted-in Google passes, at most 2 a week per café. The first 40 go out after the reply, and the rest via the cron, which now runs every 10 minutes (housekeeping still hourly). Apple passes get no messages yet.
+- **Retention:** visits are kept for 2 years. All customer data goes 30 days after a café leaves Premium or its trial or payment ends, and at once when a card is removed or the café closes.
+- **Branding:** a small "Powered by Comeagain" stays at the bottom of the join page, poster and table cards. Cards without a café logo now show a neutral cup (`assets/default-logo.png`) instead of the Comeagain mark. An admin button re-sends every café design.
+

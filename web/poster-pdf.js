@@ -141,7 +141,7 @@ function drawPoster(ctx, box, info) {
       }
     } else if (part === 'small') {
       richText(ctx, words('Scan with your phone camera', true), cx, top, textW, smallSize, '#111', 1);
-      richText(ctx, words('No app. No sign-up. Nothing personal asked.'), cx, top + smallSize * 1.25, textW, smallSize, '#333', 1);
+      richText(ctx, words(cafe.premium ? 'No app. No sign-up needed.' : 'No app. No sign-up. Nothing personal asked.'), cx, top + smallSize * 1.25, textW, smallSize, '#333', 1);
     } else if (part === 'pill') {
       const label = 'Add to Google Wallet';
       ctx.font = `600 ${pillSize}px ${FONT}`;
@@ -156,12 +156,19 @@ function drawPoster(ctx, box, info) {
       ctx.textAlign = 'start';
     } else if (part === 'powered') {
       ctx.font = `700 ${smallSize * 0.8}px ${FONT}`;
-      const label = 'Comeagain', icon = smallSize;
-      const tw = ctx.measureText(label).width, start = cx - (icon + smallSize * 0.3 + tw) / 2;
-      if (mark) ctx.drawImage(mark, start, top, icon, icon);
-      ctx.fillStyle = '#5c5c5c';
+      // Small and grey: the café's poster, with a quiet credit at the bottom.
+      const pre = 'Powered by ', label = 'Comeagain', icon = smallSize * 0.8, gap = smallSize * 0.25;
+      ctx.font = `400 ${smallSize * 0.7}px ${FONT}`;
+      const pw = ctx.measureText(pre).width;
+      ctx.font = `700 ${smallSize * 0.7}px ${FONT}`;
+      const tw = ctx.measureText(label).width, start = cx - (pw + icon + gap + tw) / 2;
+      ctx.fillStyle = '#8a8a8a';
       ctx.textBaseline = 'middle';
-      ctx.fillText(label, start + icon + smallSize * 0.3, top + icon / 2);
+      ctx.font = `400 ${smallSize * 0.7}px ${FONT}`;
+      ctx.fillText(pre, start, top + icon / 2);
+      if (mark) ctx.drawImage(mark, start + pw, top, icon, icon);
+      ctx.font = `700 ${smallSize * 0.7}px ${FONT}`;
+      ctx.fillText(label, start + pw + icon + gap, top + icon / 2);
     }
     top += height;
   }

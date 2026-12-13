@@ -6,6 +6,8 @@
  *   createSaveLink(card, cafe) -> url     create the pass and return an "Add to Wallet" link
  *   updateCount(card, cafe)               show the card's current count
  *   markRedeemed(oldCard, newCard, cafe)  switch the pass over to the fresh card
+ *   addMessage(card, cafe, msg)           Premium: a message with a notification (Google Wallet only for now)
+ *   card.meUrl (optional)                 Premium: link to the customer's own page, shown on the pass
  *
  * config: {issuerId, saKeyJson, logoUrl (default logo), gridBaseUrl, fetchFn?}
  * cafe:   {id, name, target, reward?, color?, logoUrl?}  (branding filled in by core.js)
@@ -102,6 +104,10 @@ export function GoogleWalletProvider(config) {
   const savingRule = (cafe) => (cafe.saveMax > 0
     ? ` You can save a reward for later: it lasts ${cafe.saveDays} days${cafe.saveMax > 1 ? `, and you can keep up to ${cafe.saveMax}` : ''}.`
     : '');
+  // Premium: the customer's own page ("Your details and privacy"), on the back of the pass.
+  const links = (card) => (card.meUrl
+    ? { uris: [{ id: 'me', uri: card.meUrl, description: 'Your details and privacy' }] }
+    : undefined);
   const barcode = (card) => ({ type: 'QR_CODE', value: card.cardId, alternateText: formatShortCode(card.cardId) });
   // Stamp-grid picture for this count (scripts/grid.mjs, served by GitHub Pages).
   const grid = (card, cafe) => {
@@ -140,6 +146,7 @@ export function GoogleWalletProvider(config) {
         secondaryLoyaltyPoints: reward(cafe),
         heroImage: grid(card, cafe),
         barcode: barcode(card),
+        linksModuleData: links(card),
       }), 'createPass');
       const jwt = await signJwt({
         iss: account().client_email,
@@ -158,6 +165,7 @@ export function GoogleWalletProvider(config) {
         secondaryLoyaltyPoints: rewardLine(card, cafe),
         heroImage: grid(card, cafe),
         textModulesData: status(card, cafe),
+        linksModuleData: links(card),
       }), 'updateCount');
     },
 
@@ -168,7 +176,16 @@ export function GoogleWalletProvider(config) {
         heroImage: grid(newCard, cafe),
         textModulesData: status(newCard, cafe),
         barcode: barcode(newCard),
+        linksModuleData: links(newCard),
       }), 'markRedeemed');
+    },
+
+    // Premium: a message on one pass. TEXT_AND_NOTIFY makes Google Wallet show a notification
+    // (Google allows a few per pass per day). Only sent to customers who opted in to offers.
+    async addMessage(card, cafe, msg) {
+      must(await call('POST', `/loyaltyObject/${encodeURIComponent(objectId(card))}/addMessage`, {
+        message: { id: msg.id, header: msg.header, body: msg.body, messageType: 'TEXT_AND_NOTIFY' },
+      }), 'addMessage');
     },
   };
 }

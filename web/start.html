@@ -101,6 +101,8 @@
 <section id="dash" class="hidden">
   <select id="cafePick" class="hidden" aria-label="Café"></select>
   <h1 id="dashName"></h1>
+  <div id="expired" class="msg bad hidden">Your free trial has ended, so this café isn't taking new cards or stamps.
+    Your cards and data are kept. <a href="#" id="toPlan">See your plan</a></div>
   <a id="stampLink"><button type="button" class="big">Stamp a card</button></a>
   <p class="hint">At the till: open this site on the till phone, sign in with this Google account and tap <strong>Stamp a card</strong>.
     It stays signed in while it's used. Anyone using that phone can also open this dashboard.</p>
@@ -109,6 +111,8 @@
     <button role="tab" data-tab="design">Design</button>
     <button role="tab" data-tab="poster">Poster</button>
     <button role="tab" data-tab="customers">Customers</button>
+    <button role="tab" data-tab="insights" class="hidden" id="insightsTab">Insights</button>
+    <button role="tab" data-tab="plan">Plan</button>
   </nav>
 
   <div data-panel="overview">
@@ -174,6 +178,71 @@
       </form>
     </div>
   </div>
+
+  <div data-panel="plan" class="hidden">
+    <p id="planStatus"></p>
+    <div class="plans">
+      <div class="panel plan" data-plan="basic">
+        <h2>Basic <span class="price">£20<small> / month</small></span></h2>
+        <ul><li>Unlimited customers, stamps and rewards</li><li>Your logo, colour and reward</li><li>Poster, table cards and dashboard</li>
+          <li>No customer data at all</li></ul>
+        <button type="button" class="secondary choosePlan" data-plan="basic">Choose Basic</button>
+      </div>
+      <div class="panel plan" data-plan="premium">
+        <h2>Premium <span class="price">£30<small> / month</small></span></h2>
+        <ul><li>Everything in Basic</li><li>Customers can share their name, email and birthday (optional, they choose)</li>
+          <li>See who your regulars are, busy hours and who stopped coming</li><li>Send offers to customers' cards</li></ul>
+        <button type="button" class="secondary choosePlan" data-plan="premium">Choose Premium</button>
+      </div>
+    </div>
+    <p id="planHint" class="hint"></p>
+    <div class="panel">
+      <h2>Paying</h2>
+      <p class="hint" id="payText">Card payments are being set up. Before your trial ends we'll email you how to pay, to the Google account you sign in with.
+        Prices are per café, month by month, with no contract.</p>
+    </div>
+  </div>
+
+  <div data-panel="insights" class="hidden">
+    <p class="hint">Only customers who chose to share are counted here. Basic cafés see none of this.</p>
+    <div class="totals">
+      <div><b id="iOpted">–</b>customers sharing</div>
+      <div><b id="iRegulars">–</b>regulars (4+ visits in 30 days)</div>
+      <div><b id="iLapsed">–</b>haven't visited for 30+ days</div>
+      <div><b id="iOffers">–</b>want offers</div>
+      <div><b id="iVisits">–</b>visits in 30 days</div>
+    </div>
+    <div class="panel"><h2>Visitors per day</h2><div id="chartDays" class="chart"></div></div>
+    <div class="panel"><h2>Busiest hours</h2><div id="chartHours" class="chart"></div></div>
+    <div class="panel"><h2>New customers sharing, per week</h2><div id="chartWeeks" class="chart"></div></div>
+    <div class="panel"><h2>Birthdays this week</h2><ul id="birthdays"></ul><p id="noBirthdays" class="hint">None in the next 7 days.</p></div>
+    <div class="panel">
+      <h2>Message your customers</h2>
+      <p class="hint">Shows on the card of every customer who asked for offers, with a notification on their phone.
+        At most 2 a week. <span id="recipients"></span></p>
+      <form id="messageForm">
+        <label class="field">Title <input id="mHeader" maxlength="40" placeholder="Double stamps Friday" required></label>
+        <label class="field">Message <textarea id="mBody" maxlength="200" rows="3" placeholder="Every coffee gets two stamps this Friday." required></textarea></label>
+        <button type="submit">Send to customers' cards</button>
+      </form>
+      <ul id="sentList" class="hint"></ul>
+    </div>
+    <div class="panel">
+      <h2>Customer list</h2>
+      <p class="hint">Names, emails and birthdays your customers shared, with their visits. Email only those who ticked offers,
+        and always include a way to unsubscribe. Don't share this list with anyone else.</p>
+      <button id="downloadCustomers" type="button">Download customer list (spreadsheet)</button>
+    </div>
+  </div>
+</section>
+
+<section id="adminBox" class="hidden">
+  <div class="panel">
+    <h2>All cafés (admin)</h2>
+    <p class="hint" id="adminTotals"></p>
+    <button id="adminRefresh" type="button" class="secondary">Refresh all card designs</button>
+    <div id="adminList"></div>
+  </div>
 </section>
 
 <!-- ============ reusable pieces ============ -->
@@ -218,6 +287,13 @@ const $ = (id) => document.getElementById(id);
 const here = new URL('.', location.href).href;
 const ERRORS = {
   signin: 'Your sign-in has expired. Please sign in again.',
+  subscription_needed: "Your free trial has ended, so this café isn't taking new cards or stamps. See the Plan tab.",
+  trial_over: 'Your trial has ended. To change plan, reply to our payment email.',
+  premium_only: 'This is part of Premium.',
+  bad_message: 'Please write a title (2 to 40 characters) and a message (2 to 200 characters).',
+  message_limit: 'You have sent 2 messages this week. You can send more next week.',
+  no_recipients: 'No customers have asked for offers yet.',
+  not_admin: 'Only the operator can do that.',
   bad_name: 'Please enter a café name of 2 to 60 characters.',
   bad_reward: 'Please describe the reward in 2 to 40 characters, like "Free coffee".',
   bad_target: 'Stamps for a reward must be between 1 and 20.',
@@ -257,6 +333,7 @@ const session = () => ({ session: localStorage.getItem(SESSION_KEY) });
 function showSignIn() {
   localStorage.removeItem(SESSION_KEY);
   $('alerts').innerHTML = '';
+  $('adminBox').classList.add('hidden');
   const state = rand(), nonce = rand();
   sessionStorage.setItem('oauthState', state);
   sessionStorage.setItem('oauthNonce', nonce);
@@ -468,6 +545,8 @@ function tab(name) {
   clearMsg();
   if (name === 'design') openDesign();
   if (name === 'overview') renderChecklist();
+  if (name === 'plan') renderPlan();
+  if (name === 'insights') loadInsights();
 }
 document.querySelectorAll('[role=tab]').forEach((t) => t.addEventListener('click', () => tab(t.dataset.tab)));
 
@@ -538,6 +617,8 @@ function showCafe(id) {
   $('joinLink').textContent = `${here}join.html?c=${encodeURIComponent(current.id)}`;
   $('stampLink').href = `${here}stamp.html?cafe=${encodeURIComponent(current.id)}`;
   ['tCustomers', 'tCollecting', 'tStamps', 'tRewards', 'tSaved'].forEach((k) => { $(k).textContent = '–'; });
+  $('expired').classList.toggle('hidden', current.access !== 'expired');
+  $('insightsTab').classList.toggle('hidden', !current.premium);
   tab('overview');
   loadCards();
 }
@@ -601,6 +682,174 @@ $('remove').addEventListener('submit', async (e) => {
   else if (res.error !== 'signin') say(ERRORS[res.error] || 'Something went wrong.');
 });
 
+// ---------- plan ----------
+const day = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+$('toPlan').addEventListener('click', (e) => { e.preventDefault(); tab('plan'); });
+function renderPlan() {
+  const c = current;
+  const name = c.plan === 'premium' ? 'Premium (£30 a month)' : 'Basic (£20 a month)';
+  const left = Math.max(0, Math.ceil((c.trialEndsAt - Date.now()) / (24 * 3600 * 1000)));
+  $('planStatus').textContent = c.access === 'paid' ? `${name}, paid until ${day(c.paidUntil)}.`
+    : c.access === 'trial' ? `${name}, free trial: ${left} day${left === 1 ? '' : 's'} left (until ${day(c.trialEndsAt)}).`
+      : `${name}. Your free trial ended on ${day(c.trialEndsAt)}: new cards and stamps are paused until you pay.`;
+  document.querySelectorAll('.plan').forEach((p) => p.classList.toggle('current', p.dataset.plan === c.plan));
+  document.querySelectorAll('.choosePlan').forEach((b) => {
+    b.classList.toggle('hidden', c.access !== 'trial' || b.dataset.plan === c.plan);
+  });
+  $('planHint').textContent = c.access === 'trial'
+    ? 'You can switch plans any time during the trial. If you go back to Basic, customers\' shared details are deleted after 30 days.'
+    : 'To change plan, reply to our payment email.';
+}
+document.querySelectorAll('.choosePlan').forEach((b) => b.addEventListener('click', async () => {
+  const plan = b.dataset.plan;
+  if (plan === 'basic' && !confirm('Go back to Basic? Customers can no longer share details, and what they shared is deleted after 30 days.')) return;
+  b.disabled = true;
+  const res = await api({ action: 'setplan', cafe: current.id, plan });
+  b.disabled = false;
+  if (!res.ok) { if (res.error !== 'signin') say(ERRORS[res.error] || 'Something went wrong.'); return; }
+  Object.assign(current, res.cafe);
+  $('insightsTab').classList.toggle('hidden', !current.premium);
+  renderPlan();
+  say(plan === 'premium' ? 'Premium is on. Your join page now offers customers to share details (optional). Reprint your poster if you like: it now says "No app. No sign-up needed."'
+    : 'Back on Basic. Customers can no longer share details.', true);
+}));
+
+// ---------- Premium insights ----------
+const SVGNS = 'http://www.w3.org/2000/svg';
+/** A small bar chart: values with labels under some bars. */
+function bars(el, values, labelOf, title) {
+  const w = 320, h = 110, gap = 2, bw = (w - gap * (values.length - 1)) / values.length, max = Math.max(1, ...values);
+  const svg = document.createElementNS(SVGNS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${w} ${h + 16}`);
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', title);
+  values.forEach((v, i) => {
+    const bh = Math.round((v / max) * h);
+    const r = document.createElementNS(SVGNS, 'rect');
+    Object.entries({ x: i * (bw + gap), y: h - bh, width: bw, height: Math.max(bh, v ? 2 : 0), rx: 2, fill: 'var(--brand, #c0392b)' })
+      .forEach(([k, val]) => r.setAttribute(k, val));
+    const tip = document.createElementNS(SVGNS, 'title');
+    tip.textContent = `${labelOf(i, true)}: ${v}`;
+    r.append(tip);
+    svg.append(r);
+    const lab = labelOf(i, false);
+    if (lab) {
+      const t = document.createElementNS(SVGNS, 'text');
+      Object.entries({ x: i * (bw + gap) + bw / 2, y: h + 13, 'text-anchor': 'middle', 'font-size': 9, fill: '#5c5c5c' }).forEach(([k, val]) => t.setAttribute(k, val));
+      t.textContent = lab;
+      svg.append(t);
+    }
+  });
+  el.replaceChildren(svg);
+}
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const md = (s) => { const [m, d] = s.split('-'); return `${Number(d)} ${MONTHS[Number(m) - 1]}`; };
+async function loadInsights() {
+  const cafeId = current.id;
+  const res = await api({ action: 'insights', cafe: cafeId });
+  if (current?.id !== cafeId) return;
+  if (!res.ok) { if (res.error !== 'signin') say(ERRORS[res.error] || 'Something went wrong.'); return; }
+  $('iOpted').textContent = res.optedIn;
+  $('iRegulars').textContent = res.regulars;
+  $('iLapsed').textContent = res.lapsed;
+  $('iOffers').textContent = res.offers;
+  $('iVisits').textContent = res.visits;
+  bars($('chartDays'), res.days.map((d) => d.visitors), (i, full) => {
+    const d = res.days[i].date;
+    return full ? d : ((i % 7 === 0 && i <= 22) || i === 29 ? md(d.slice(5)) : '');
+  }, 'Visitors per day, last 30 days');
+  bars($('chartHours'), res.hours.slice(6, 22), (i) => String(i + 6), 'Visits by hour, 6am to 10pm');
+  bars($('chartWeeks'), res.newPerWeek, (i, full) => (full ? `${7 - i} weeks ago` : (i === 7 ? 'this week' : '')), 'New customers sharing per week');
+  $('birthdays').replaceChildren(...res.birthdays.map((b) => {
+    const li = document.createElement('li');
+    li.textContent = `${b.name}: ${md(b.birthday)}${b.inDays === 0 ? ' (today)' : ''}`;
+    return li;
+  }));
+  $('noBirthdays').classList.toggle('hidden', res.birthdays.length > 0);
+  $('recipients').textContent = res.recipients ? `Right now that's ${res.recipients} customer${res.recipients === 1 ? '' : 's'}.` : 'No customers have asked for offers yet.';
+  $('sentList').replaceChildren(...res.messages.map((m) => {
+    const li = document.createElement('li');
+    li.textContent = `${when(m.createdAt)} · ${m.header}: sent to ${m.sent} of ${m.total}`;
+    return li;
+  }));
+}
+$('messageForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!confirm('Send this to every customer who asked for offers? It shows on their phone.')) return;
+  const btn = e.target.querySelector('button');
+  btn.disabled = true;
+  const res = await api({ action: 'sendmessage', cafe: current.id, header: $('mHeader').value, body: $('mBody').value });
+  btn.disabled = false;
+  if (!res.ok) { if (res.error !== 'signin') say(ERRORS[res.error] || 'Something went wrong.'); return; }
+  $('mHeader').value = '';
+  $('mBody').value = '';
+  say(`Sending to ${res.total} customer${res.total === 1 ? '' : 's'}. It can take a few minutes to reach every card.`, true);
+  loadInsights();
+});
+const csvCell = (v) => (/[",\r\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+$('downloadCustomers').addEventListener('click', async () => {
+  const res = await api({ action: 'customerlist', cafe: current.id });
+  if (!res.ok) { if (res.error !== 'signin') say(ERRORS[res.error] || 'Something went wrong.'); return; }
+  const rows = [['Customer', 'Name', 'Email (offers)', 'Birthday', 'Wants offers', 'Shares visits', 'Visits', 'Last visit', 'Joined']]
+    .concat(res.customers.map((c) => [c.customer, c.name, c.email, c.birthday ? md(c.birthday) : '', c.offers ? 'Yes' : 'No',
+      c.visitsShared ? 'Yes' : 'No', c.visits, when(c.lastVisit), when(c.joined)]));
+  const a = document.createElement('a');
+  const d = new Date();
+  a.href = URL.createObjectURL(new Blob(['﻿' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' }));
+  a.download = `${current.id}-customers-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+
+$('adminRefresh').addEventListener('click', async (e) => {
+  if (!confirm('Send every café\'s card design to Google Wallet again? Cards update silently.')) return;
+  e.target.disabled = true;
+  const r = await api({ action: 'adminrefresh' });
+  e.target.disabled = false;
+  if (!r.ok) { say(ERRORS[r.error] || 'Something went wrong.'); return; }
+  say(r.failed.length ? `Updated ${r.cafes - r.failed.length} of ${r.cafes}. Failed: ${r.failed.join(', ')}` : `All ${r.cafes} card designs updated.`, !r.failed.length);
+});
+
+// ---------- operator: every café's plan (payments recorded by hand until card payments exist) ----------
+async function loadAdmin() {
+  const res = await api({ action: 'admincafes' });
+  if (!res.ok) { $('adminBox').classList.add('hidden'); return; }
+  $('adminBox').classList.remove('hidden');
+  const p = res.premium;
+  $('adminTotals').textContent = `Premium, all cafés: ${p.optedIn} customers sharing, ${p.offers} want offers, ${p.visits30} visits and ${p.messagesSent30} messages in 30 days.`;
+  const list = $('adminList');
+  list.replaceChildren(...res.cafes.map((c) => {
+    const row = document.createElement('div');
+    row.className = 'adminRow';
+    const info = document.createElement('div');
+    const b = document.createElement('b');
+    b.textContent = c.name;
+    const status = c.access === 'paid' ? `paid until ${day(c.paidUntil)}` : c.access === 'trial' ? `trial until ${day(c.trialEndsAt)}` : 'expired';
+    info.append(b, document.createElement('br'), `${c.ownerEmail || '–'} · ${c.plan} · ${status}`);
+    const act = document.createElement('div');
+    const button = (label, body) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'secondary small';
+      btn.textContent = label;
+      btn.addEventListener('click', async () => {
+        if (!confirm(`${label} for ${c.name}?`)) return;
+        const r = await api({ action: 'adminsetplan', cafe: c.id, ...body });
+        if (!r.ok) { say(ERRORS[r.error] || 'Something went wrong.'); return; }
+        say(`${c.name}: ${r.cafe.plan}, ${r.cafe.access}.`, true);
+        loadAdmin();
+        const mine = cafes.find((x) => x.id === c.id);
+        if (mine) { Object.assign(mine, r.cafe); if (current?.id === c.id) showCafe(c.id); }
+      });
+      return btn;
+    };
+    act.append(button('+1 month', { extend: 'month' }), button('+1 year', { extend: 'year' }),
+      button(c.plan === 'premium' ? 'Set Basic' : 'Set Premium', { plan: c.plan === 'premium' ? 'basic' : 'premium' }));
+    row.append(info, act);
+    return row;
+  }));
+}
+
 function renderAlerts(alerts) {
   const box = $('alerts');
   box.innerHTML = '';
@@ -627,6 +876,7 @@ async function load(selectId) {
   $('signout').classList.remove('hidden');
   cafes = res.cafes;
   renderAlerts(res.alerts); // above every view, so an admin without a café still sees them
+  if (res.admin) loadAdmin(); else $('adminBox').classList.add('hidden');
   if (!cafes.length) { startSetup(false); return; }
   const pick = $('cafePick');
   pick.innerHTML = '';

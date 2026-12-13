@@ -5,10 +5,15 @@ by scanning a QR code on the counter. Staff stamp it by scanning the card with t
 
 - **No customer app and no customer account.** The card lives in Google Wallet. Apple Wallet for
   iPhones is built but switched off until Apple keys are set (`docs/apple-wallet-setup.md`).
-- **No personal data about customers.** A card is a random ID, a count and a pass ID. There are no
-  names, emails, phone numbers, IP addresses, device IDs, visit logs, push or marketing messages,
-  analytics or tracking. The one exception is iPhone passes: Apple Wallet needs a device ID and a
-  push token to update a pass, so those two are stored for iPhone cards only.
+- **Basic plan (£20 a month): no personal data about customers.** A card is a random ID, a count and a pass ID.
+  There are no names, emails, phone numbers, IP addresses, device IDs, visit logs, push or marketing
+  messages, analytics or tracking. The one exception is iPhone passes: Apple Wallet needs a device ID
+  and a push token to update a pass, so those two are stored for iPhone cards only.
+- **Premium plan (£30 a month): opt-in only.** Customers may choose to share their visits, first name,
+  birthday, and (with offers) an email, and can see, change or delete them from a link on their card
+  (`web/me.html`). The café gets insights, a customer list and messages to opted-in cards.
+- **30-day free trial** on either plan. After it, the operator records payments by hand until card
+  payments are added.
 - **Café owners sign in with Google.** That one login runs the dashboard and the stamp page; there
   are no staff links.
 

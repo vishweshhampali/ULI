@@ -93,8 +93,9 @@ export function AppleWalletProvider(config) {
         value: `${reward}. Ask at the counter. Use by ${day(saved[0].expiresAt)}${saved.length > 1 ? ' (the first one)' : ''}.` });
     }
     back.push({ key: 'rule', label: 'Reward', value: `Collect ${cafe.target} stamps, get ${reward}.${rule}` });
+    if (card.meUrl) back.push({ key: 'me', label: 'Your details and privacy', value: card.meUrl });
     back.push({ key: 'privacy', label: 'Privacy',
-      value: `No account and no personal data. Comeagain keeps only a random card number and your stamps. ${config.publicBase}/privacy.html` });
+      value: `This stamp card keeps a random card number and your stamps, nothing that says who you are. ${config.publicBase}/privacy.html` });
     return {
       formatVersion: 1,
       passTypeIdentifier: config.passTypeId,
@@ -121,7 +122,7 @@ export function AppleWalletProvider(config) {
   /** The signed .pkpass for a card. logoPng: the café's logo when it is a PNG (Apple takes PNG only). */
   async function passFile({ card, cafe, saved = [], logoPng = null }) {
     const count = Math.min(card.count, cafe.target);
-    const [icon, strip] = await Promise.all([config.assets('/assets/logo.png'), config.assets(`/assets/grid/${cafe.target}-${count}.png`)]);
+    const [icon, strip] = await Promise.all([config.assets('/assets/default-logo.png'), config.assets(`/assets/grid/${cafe.target}-${count}.png`)]);
     const logo = logoPng || icon;
     const files = [
       { name: 'pass.json', data: enc.encode(JSON.stringify(passJson(card, cafe, saved, await authToken(card.passId)))) },

@@ -139,3 +139,22 @@ video { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 1rem; ba
 .pop-title { font-size: 1.4rem; font-weight: 800; line-height: 1.2; }
 .pop-body { margin: .4rem 0 0; }
 .chips.wide button { width: auto; padding: .6rem .8rem; }
+
+/* Plans (dashboard) */
+.plans { display: grid; gap: .8rem; }
+@media (min-width: 40rem) { .plans { grid-template-columns: 1fr 1fr; } }
+.plan { margin: 0; }
+.plan h2 { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
+.plan .price { font-size: 1.2rem; font-weight: 900; }
+.plan .price small { font-size: .8rem; font-weight: 600; color: var(--grey); }
+.plan ul { padding-left: 1.1rem; margin: .4rem 0 .8rem; }
+.plan.current { border: 2px solid var(--brand, var(--red)); }
+.plan.current::before { content: "Your plan"; display: block; font-size: .75rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--brand, var(--red)); margin-bottom: .2rem; }
+
+/* Premium insights */
+.chart svg { width: 100%; height: auto; display: block; }
+textarea { width: 100%; font: inherit; padding: .6rem; border: 1px solid var(--line); border-radius: var(--radius); box-sizing: border-box; }
+
+/* Operator list */
+.adminRow { display: flex; justify-content: space-between; gap: .6rem; align-items: center; padding: .6rem 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.adminRow button.small { width: auto; margin: .15rem; padding: .35rem .6rem; font-size: .8rem; }

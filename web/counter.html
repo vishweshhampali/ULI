@@ -25,7 +25,7 @@
   .sheet.cards .brandhead img, .sheet.cards .brandhead .initial { width: 3rem; height: 3rem; font-size: 1.3rem; }
   .sheet.cards .poster .small { font-size: .8rem; }
   .sheet.cards .wallet { font-size: .75rem; }
-  .sheet.cards .powered { display: none; }
+  .sheet.cards .powered { font-size: .65rem; margin-top: .5rem !important; }
   body.wide { max-width: 50rem; }
 
   @media print {
@@ -54,9 +54,9 @@
     <p class="offer"></p>
     <div class="qr"></div>
     <p class="small"><strong>Scan with your phone camera</strong></p>
-    <p class="small">No app. No sign-up. Nothing personal asked.</p>
+    <p class="small promise">No app. No sign-up. Nothing personal asked.</p>
     <span class="wallet">Add to Google Wallet</span>
-    <p class="powered" style="margin-top:1rem"><a><img src="assets/mark.svg" alt="">Comeagain</a></p>
+    <p class="powered" style="margin-top:1rem">Powered by <a><img src="assets/mark.svg" alt="">Comeagain</a></p>
   </div>
 </template>
 
@@ -130,6 +130,7 @@ call({ action: 'cafeinfo', cafe }).then((res) => {
   document.title = `${c.name} ${cards ? 'table cards' : 'poster'}`;
   for (const p of sheet.querySelectorAll('.poster')) {
     p.querySelector('.name').textContent = c.name;
+    if (c.premium) p.querySelector('.promise').textContent = 'No app. No sign-up needed.';
     const offer = p.querySelector('.offer');
     offer.textContent = `Collect ${c.target} stamps, get `;
     const b = document.createElement('b');

@@ -6,24 +6,48 @@
 <title>Get your stamp card</title>
 <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
-<style>button.apple { background: #000; color: #fff; }</style>
+<style>
+button.apple { background: #000; color: #fff; }
+#share { border: 1px solid var(--line, #ddd); border-radius: .9rem; padding: .9rem 1rem; margin: 1rem 0; }
+#share h2 { font-size: 1.05rem; margin: 0 0 .3rem; }
+#share label { display: block; margin: .55rem 0; }
+#share label.check { display: flex; gap: .55rem; align-items: flex-start; }
+#share label.check input { margin-top: .2rem; width: 1.15rem; height: 1.15rem; flex: none; }
+#share .row { display: flex; gap: .5rem; }
+#share select, #share input[type=text], #share input[type=email] { width: 100%; }
+#share .fine { font-size: .82rem; color: var(--grey); margin: .6rem 0 0; }
+</style>
 </head>
 <body>
 <div class="brandhead"><div id="logo" class="initial">☕</div></div>
 <h1 id="title" style="text-align:center">Get your stamp card</h1>
 <p id="offer" class="offer"></p>
-<p style="text-align:center">Collect stamps in <span class="walletName">Google Wallet</span>. No app, no sign-up, no name or email.</p>
+<p style="text-align:center">Collect stamps in <span class="walletName">Google Wallet</span>. <span id="promise">No app, no sign-up, no name or email.</span></p>
 <div id="already" class="hidden">
   <div class="msg ok">You already have a stamp card for this café on this phone.</div>
   <p>Open <strong class="walletName">Google Wallet</strong> and show the card at the counter. Stamps go on that card.</p>
   <button id="another" class="secondary">I deleted or lost it: get a new card</button>
 </div>
+<form id="share" class="hidden" autocomplete="on" onsubmit="return false">
+  <h2>Help <span class="cafeName">the café</span> get to know you <span class="muted">(optional)</span></h2>
+  <label class="check"><input type="checkbox" id="shVisits"> <span>Let <span class="cafeName">the café</span> see when I visit</span></label>
+  <label>First name <input type="text" id="shName" maxlength="40" autocomplete="given-name"></label>
+  <label>Birthday, for a birthday treat
+    <span class="row"><select id="shDay" aria-label="Day"><option value="">Day</option></select>
+    <select id="shMonth" aria-label="Month"><option value="">Month</option></select></span></label>
+  <label class="check"><input type="checkbox" id="shOffers"> <span>Send me offers on my card<span id="byEmail"> and by email</span></span></label>
+  <label id="emailRow" class="hidden">Email <input type="email" id="shEmail" maxlength="100" autocomplete="email"></label>
+  <p class="fine"><span class="cafeName">The café</span> and Comeagain (who run this card) will see what you share here,
+  to know their regulars and send you offers you asked for. Nothing is shared if you leave it blank.
+  You can change or delete it any time from the link on your card. <a href="privacy.html#premium">How we use it</a></p>
+</form>
 <button id="add" class="big">Add to Google Wallet</button>
+<button id="plain" class="secondary hidden">Just the card, no details</button>
 <p id="iphoneSoon" class="muted hidden" style="text-align:center">On iPhone, Apple Wallet cards are coming soon. Google Wallet cards work on Android phones.</p>
 <div id="msg" class="msg hidden"></div>
-<p class="muted">We keep only a random card number, your stamp count and the date of your last stamp.
+<p class="muted" id="keep">We keep only a random card number, your stamp count and the date of your last stamp.
 Nothing that says who you are. <a href="privacy.html">Privacy</a></p>
-<p class="powered"><a href="index.html"><img src="assets/mark.svg" alt="">Comeagain</a> stamp cards</p>
+<p class="powered">Powered by <a href="index.html"><img src="assets/mark.svg" alt="">Comeagain</a></p>
 
 <script type="module">
 import { call } from './api.js';
@@ -47,6 +71,10 @@ function useWallet(w) {
 
 const errors = {
   unknown_cafe: 'This QR code is not set up. Please ask staff.',
+  subscription_needed: "This café isn't taking new cards right now. Please ask staff.",
+  bad_email: 'Please check your email address, or untick offers.',
+  bad_birthday: 'Please pick both a day and a month for your birthday, or leave both empty.',
+  bad_name: 'Please use a shorter name (up to 40 letters).',
   busy: 'Lots of people joining right now. Please try again in a minute.',
   network: 'No connection. Check your internet and try again.',
 };
@@ -59,6 +87,8 @@ if (cafe) {
     if (isApple && res.apple) useWallet('apple');
     else if (isApple) document.getElementById('iphoneSoon').classList.remove('hidden');
     applyTheme(c.color);
+    if (c.open === false) { btn.disabled = true; show(errors.subscription_needed); }
+    if (c.premium) premiumForm(c);
     document.title = `${c.name} stamp card`;
     document.getElementById('title').textContent = `${c.name} stamp card`;
     const offer = document.getElementById('offer');
@@ -89,12 +119,46 @@ else if (localStorage.getItem(seenKey)) {
 document.getElementById('another').addEventListener('click', () => {
   document.getElementById('already').classList.add('hidden');
   btn.classList.remove('hidden');
+  if (premium) showShare();
 });
 
-btn.addEventListener('click', async () => {
+// Premium cafés: the customer may share a few details. Everything is optional and off by default.
+const $ = (id) => document.getElementById(id);
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+let premium = false;
+function premiumForm(c) {
+  premium = true;
+  for (const el of document.querySelectorAll('.cafeName')) el.textContent = c.name;
+  for (let d = 1; d <= 31; d++) $('shDay').add(new Option(String(d), String(d).padStart(2, '0')));
+  MONTHS.forEach((m, i) => $('shMonth').add(new Option(m, String(i + 1).padStart(2, '0'))));
+  $('promise').textContent = 'No app or sign-up needed. Sharing details is up to you.';
+  $('keep').firstChild.textContent = 'Without details we keep only a random card number, your stamp count and the date of your last stamp. ';
+  if (!btn.classList.contains('hidden')) showShare();
+  $('shOffers').addEventListener('change', () => $('emailRow').classList.toggle('hidden', !$('shOffers').checked));
+}
+function showShare() {
+  $('share').classList.remove('hidden');
+  $('plain').classList.remove('hidden');
+}
+function chosen() {
+  if (!premium) return null;
+  const day = $('shDay').value, month = $('shMonth').value;
+  if (Boolean(day) !== Boolean(month)) return { error: 'bad_birthday' };
+  const c = {
+    visits: $('shVisits').checked, marketing: $('shOffers').checked,
+    name: $('shName').value.trim(), email: $('shOffers').checked ? $('shEmail').value.trim() : '',
+    birthday: day && month ? `${month}-${day}` : '',
+  };
+  return c.visits || c.marketing || c.name || c.birthday ? c : null;
+}
+
+async function addCard(withDetails) {
+  const consent = withDetails ? chosen() : null;
+  if (consent?.error) { show(errors[consent.error]); return; }
   btn.disabled = true;
+  $('plain').disabled = true;
   btn.textContent = 'Creating your card…';
-  const res = await call({ action: 'join', cafe, ...(wallet === 'apple' ? { wallet: 'apple' } : {}) });
+  const res = await call({ action: 'join', cafe, ...(wallet === 'apple' ? { wallet: 'apple' } : {}), ...(consent ? { consent } : {}) });
   if (res.ok && res.link) {
     localStorage.setItem(seenKey, String(Date.now()));
     location.href = res.link;
@@ -102,8 +166,11 @@ btn.addEventListener('click', async () => {
   }
   show(errors[res.error] || 'Something went wrong. Please try again.');
   btn.disabled = false;
+  $('plain').disabled = false;
   btn.textContent = label();
-});
+}
+btn.addEventListener('click', () => addCard(true));
+$('plain').addEventListener('click', () => addCard(false));
 </script>
 </body>
 </html>

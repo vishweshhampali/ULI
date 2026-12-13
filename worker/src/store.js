@@ -25,15 +25,40 @@ const toCafe = (r) => r && ({
   saveMax: r.save_max ?? 3,
   saveDays: r.save_days ?? 30,
   createdAt: r.created_at,
+  plan: r.plan || 'basic',
+  trialEndsAt: r.trial_ends_at ?? null,
+  paidUntil: r.paid_until ?? null,
+  basicSince: r.basic_since ?? null,
 });
 
+const toCustomer = (r) => r && ({
+  passId: r.pass_id,
+  cafeId: r.cafe_id,
+  visits: !!r.visits_ok,
+  marketing: !!r.marketing_ok,
+  name: r.name,
+  email: r.email,
+  birthday: r.birthday,
+  consentAt: r.consent_at,
+  consentVersion: r.consent_version,
+  updatedAt: r.updated_at,
+});
+
+const TRIAL_MS = 30 * 24 * 3600 * 1000;
+const DAY = 24 * 3600 * 1000;
+
 // Every column except the logo bytes, which are only read by getLogo.
-const CAFE_COLS = 'id, name, target, secret_hash, owner_email, reward, color, logo_version, save_max, save_days, created_at';
+const CAFE_COLS = 'id, name, target, secret_hash, owner_email, reward, color, logo_version, save_max, save_days, created_at, plan, trial_ends_at, paid_until, basic_since';
 
 const SAVED_SQL = 'SELECT id, expires_at FROM saved_rewards WHERE pass_id = ? AND used_at IS NULL AND expires_at > ? ORDER BY expires_at, id';
 const toSaved = (rows) => rows.map((r) => ({ id: r.id, expiresAt: r.expires_at }));
 
 export function D1Store(db) {
+  /** A visit row, written only if the card now has this count and stamp time (i.e. the write just before it happened). */
+  const visitIf = (v, cardId, count, at) => db.prepare(
+    `INSERT INTO visits (cafe_id, pass_id, at, stamps) SELECT ?, ?, ?, ? WHERE EXISTS
+       (SELECT 1 FROM cards WHERE card_id = ? AND count = ? AND last_stamp_at = ?)`)
+    .bind(v.cafeId, v.passId, v.at, v.stamps, cardId, count, at);
   const one = (sql, ...args) => db.prepare(sql).bind(...args).first();
   const all = async (sql, ...args) => (await db.prepare(sql).bind(...args).all()).results;
   const run = (sql, ...args) => db.prepare(sql).bind(...args).run();
@@ -58,8 +83,18 @@ export function D1Store(db) {
     allCafes: async () => (await all(`SELECT ${CAFE_COLS} FROM cafes ORDER BY created_at`)).map(toCafe),
     cafesByOwner: async (email) => (await all(`SELECT ${CAFE_COLS} FROM cafes WHERE owner_email = ? ORDER BY created_at`, email)).map(toCafe),
     insertCafe: (c) => run(
-      'INSERT INTO cafes (id, name, target, secret_hash, owner_email, reward, color, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      c.id, c.name, c.target, c.secretHash, c.ownerEmail ?? null, c.reward ?? null, c.color ?? null, c.createdAt),
+      `INSERT INTO cafes (id, name, target, secret_hash, owner_email, reward, color, created_at, plan, trial_ends_at, paid_until)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      c.id, c.name, c.target, c.secretHash, c.ownerEmail ?? null, c.reward ?? null, c.color ?? null, c.createdAt,
+      c.plan || 'basic', c.trialEndsAt ?? c.createdAt + TRIAL_MS, c.paidUntil ?? null),
+    /** Plan changes: plan ('basic'|'premium') and/or paidUntil (ms, or null to clear). Leaving Premium starts the 30-day clock for its data. */
+    setPlan: (id, { plan, paidUntil }, now) => run(
+      `UPDATE cafes SET
+         basic_since = CASE WHEN ?1 = 'basic' AND plan = 'premium' THEN ?3 WHEN ?1 = 'premium' THEN NULL ELSE basic_since END,
+         plan = COALESCE(?1, plan),
+         paid_until = CASE WHEN ?2 = 1 THEN ?4 ELSE paid_until END
+       WHERE id = ?5`,
+      plan ?? null, paidUntil !== undefined ? 1 : 0, now, paidUntil ?? null, id),
     deleteCafe: (id) => run('DELETE FROM cafes WHERE id = ?', id),
     /** Closes a café for good: its cards, then the café (with its logo). Returns how many cards went. */
     closeCafe: async (id) => {
@@ -68,6 +103,10 @@ export function D1Store(db) {
         db.prepare('DELETE FROM saved_rewards WHERE cafe_id = ?').bind(id),
         db.prepare('DELETE FROM apple_devices WHERE pass_id IN (SELECT pass_id FROM apple_passes WHERE cafe_id = ?)').bind(id),
         db.prepare('DELETE FROM apple_passes WHERE cafe_id = ?').bind(id),
+        db.prepare('DELETE FROM customers WHERE cafe_id = ?').bind(id),
+        db.prepare('DELETE FROM visits WHERE cafe_id = ?').bind(id),
+        db.prepare('DELETE FROM message_queue WHERE message_id IN (SELECT id FROM messages WHERE cafe_id = ?)').bind(id),
+        db.prepare('DELETE FROM messages WHERE cafe_id = ?').bind(id),
         db.prepare('DELETE FROM cafes WHERE id = ?').bind(id),
       ]);
       return cards.meta.changes;
@@ -97,13 +136,17 @@ export function D1Store(db) {
     cardWithSaved: async ({ cardId, short }, cafeId, now) => {
       const where = cardId ? 'card_id = ?' : 'cafe_id = ? AND substr(card_id, 1, 8) = ? AND redeemed = 0';
       const args = cardId ? [cardId] : [cafeId, short];
-      const [cards, saved] = await db.batch([
+      const [cards, saved, cust] = await db.batch([
         db.prepare(`SELECT * FROM cards WHERE ${where}`).bind(...args),
         db.prepare(`SELECT id, expires_at FROM saved_rewards WHERE pass_id IN (SELECT pass_id FROM cards WHERE ${where})
                     AND used_at IS NULL AND expires_at > ? ORDER BY expires_at, id`).bind(...args, now),
+        // Premium: whether this card's customer opted in (decides visit records and the "Your details" link).
+        db.prepare(`SELECT visits_ok FROM customers WHERE pass_id IN (SELECT pass_id FROM cards WHERE ${where})`).bind(...args),
       ]);
-      return { cards: cards.results.map(toCard), saved: toSaved(saved.results) };
+      const c = cust.results[0];
+      return { cards: cards.results.map(toCard), saved: toSaved(saved.results), customer: c ? { visits: !!c.visits_ok } : null };
     },
+    cardsOfPass: async (passId) => (await all('SELECT * FROM cards WHERE pass_id = ? ORDER BY last_stamp_at DESC', passId)).map(toCard),
     cardsOfCafe: async (cafeId) => (await all('SELECT * FROM cards WHERE cafe_id = ? ORDER BY last_stamp_at DESC', cafeId)).map(toCard),
     insertCard: (c) => run(
       'INSERT INTO cards (card_id, cafe_id, pass_id, count, redeemed, last_stamp_at, wallet) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -115,6 +158,9 @@ export function D1Store(db) {
         db.prepare('DELETE FROM saved_rewards WHERE pass_id = ?').bind(passId),
         db.prepare('DELETE FROM apple_devices WHERE pass_id = ?').bind(passId),
         db.prepare('DELETE FROM apple_passes WHERE pass_id = ?').bind(passId),
+        db.prepare('DELETE FROM customers WHERE pass_id = ?').bind(passId),
+        db.prepare('DELETE FROM visits WHERE pass_id = ?').bind(passId),
+        db.prepare('DELETE FROM message_queue WHERE pass_id = ?').bind(passId),
       ]);
       return cards.meta.changes;
     },
@@ -126,27 +172,38 @@ export function D1Store(db) {
       'SELECT card_id, saved_at, expires_at, used_at FROM saved_rewards WHERE cafe_id = ?', cafeId))
       .map((r) => ({ cardId: r.card_id, savedAt: r.saved_at, expiresAt: r.expires_at, usedAt: r.used_at })),
     /** Gives the saved reward that expires first. Returns the pass's rewards still saved, or null if none was used. */
-    useSaved: async (passId, now) => {
-      const [upd, saved] = await db.batch([
+    useSaved: async (passId, now, visit = null) => {
+      const steps = [
         db.prepare(`UPDATE saved_rewards SET used_at = ? WHERE used_at IS NULL AND id = (
            SELECT id FROM saved_rewards WHERE pass_id = ? AND used_at IS NULL AND expires_at > ? ORDER BY expires_at, id LIMIT 1)`)
           .bind(now, passId, now),
         db.prepare(SAVED_SQL).bind(passId, now),
-      ]);
+      ];
+      if (visit) {
+        steps.push(db.prepare(`INSERT INTO visits (cafe_id, pass_id, at, stamps) SELECT ?, ?, ?, ?
+                               WHERE EXISTS (SELECT 1 FROM saved_rewards WHERE pass_id = ? AND used_at = ?)`)
+          .bind(visit.cafeId, visit.passId, visit.at, visit.stamps, passId, now));
+      }
+      const [upd, saved] = await db.batch(steps);
       return upd.meta.changes === 1 ? toSaved(saved.results) : null;
     },
 
     /** Adds a stamp only if nobody changed the card since it was read. Returns true if it did. */
-    stampIf: async (card, newCount, now) => (await run(
-      'UPDATE cards SET count = ?, last_stamp_at = ? WHERE card_id = ? AND count = ? AND redeemed = 0',
-      newCount, now, card.cardId, card.count)).meta.changes === 1,
+    stampIf: async (card, newCount, now, visit = null) => {
+      const upd = db.prepare('UPDATE cards SET count = ?, last_stamp_at = ? WHERE card_id = ? AND count = ? AND redeemed = 0')
+        .bind(newCount, now, card.cardId, card.count);
+      if (!visit) return (await upd.run()).meta.changes === 1;
+      // Premium, opted in: the visit is written in the same trip, and only if the stamp was.
+      const [res] = await db.batch([upd, visitIf(visit, card.cardId, newCount, now)]);
+      return res.meta.changes === 1;
+    },
 
     /**
      * Fills the card (from its current count), marks it redeemed and adds the next card with the
      * carried stamps, all or nothing. Returns the pass's saved rewards afterwards if it did, or null
      * if it was refused because the card changed meanwhile.
      */
-    completeAndCarry: async (old, fresh, target, now, save = null) => {
+    completeAndCarry: async (old, fresh, target, now, save = null, visit = null) => {
       const steps = [
         db.prepare('UPDATE cards SET count = ?, last_stamp_at = ?, redeemed = 1 WHERE card_id = ? AND count = ? AND redeemed = 0')
           .bind(target, now, old.cardId, old.count),
@@ -163,22 +220,24 @@ export function D1Store(db) {
                                  AND EXISTS (SELECT 1 FROM cards WHERE card_id = ?)`)
           .bind(now, save.expiresAt, old.cardId, fresh.cardId));
       }
+      if (visit) steps.push(visitIf(visit, fresh.cardId, fresh.count, now));
       steps.push(db.prepare(SAVED_SQL).bind(old.passId, now));
       const res = await db.batch(steps);
       return res[1].meta.changes === 1 ? toSaved(res[res.length - 1].results) : null;
     },
 
     /** Marks a full card redeemed and adds the fresh card, all or nothing. Returns the pass's saved rewards if it did, else null. */
-    redeemSwap: async (old, fresh, target, now) => {
-      const [ins, , saved] = await db.batch([
+    redeemSwap: async (old, fresh, target, now, visit = null) => {
+      const res = await db.batch([
         db.prepare(`INSERT INTO cards (card_id, cafe_id, pass_id, count, redeemed, last_stamp_at, wallet)
                     SELECT ?, cafe_id, pass_id, 0, 0, ?, wallet FROM cards WHERE card_id = ? AND redeemed = 0 AND count >= ?`)
           .bind(fresh.cardId, fresh.lastStampAt, old.cardId, target),
         db.prepare('UPDATE cards SET redeemed = 1 WHERE card_id = ? AND redeemed = 0 AND EXISTS (SELECT 1 FROM cards WHERE card_id = ?)')
           .bind(old.cardId, fresh.cardId),
+        ...(visit ? [visitIf(visit, fresh.cardId, 0, fresh.lastStampAt)] : []),
         db.prepare(SAVED_SQL).bind(old.passId, now),
       ]);
-      return ins.meta.changes === 1 ? toSaved(saved.results) : null;
+      return res[0].meta.changes === 1 ? toSaved(res[res.length - 1].results) : null;
     },
 
     // ---------- safe retries ----------
@@ -265,6 +324,74 @@ export function D1Store(db) {
       await run('DELETE FROM counters WHERE expires_at < ?', now);
       await run('DELETE FROM alerts WHERE created_at < ?', now - 30 * 24 * 3600 * 1000);
       await run('DELETE FROM sessions WHERE expires_at < ?', now);
+      // Premium data: visits after 2 years; everything 30 days after a café leaves Premium or its trial/payment ends.
+      await run('DELETE FROM visits WHERE at < ?', now - 730 * DAY);
+      const gone = `SELECT id FROM cafes WHERE (plan = 'basic' AND basic_since IS NOT NULL AND basic_since < ?1)
+                    OR max(COALESCE(trial_ends_at, 0), COALESCE(paid_until, 0)) < ?1`;
+      await db.batch([
+        db.prepare(`DELETE FROM customers WHERE cafe_id IN (${gone})`).bind(now - 30 * DAY),
+        db.prepare(`DELETE FROM visits WHERE cafe_id IN (${gone})`).bind(now - 30 * DAY),
+      ]);
     },
+
+    // ---------- Premium: customers who opted in, visits, messages ----------
+    getCustomer: async (passId) => toCustomer(await one('SELECT * FROM customers WHERE pass_id = ?', passId)),
+    /** Creates or replaces a pass's opt-in record. */
+    putCustomer: (c) => run(
+      `INSERT INTO customers (pass_id, cafe_id, visits_ok, marketing_ok, name, email, birthday, consent_at, consent_version, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(pass_id) DO UPDATE SET visits_ok = excluded.visits_ok, marketing_ok = excluded.marketing_ok,
+         name = excluded.name, email = excluded.email, birthday = excluded.birthday,
+         consent_at = excluded.consent_at, consent_version = excluded.consent_version, updated_at = excluded.updated_at`,
+      c.passId, c.cafeId, c.visits ? 1 : 0, c.marketing ? 1 : 0, c.name ?? null, c.email ?? null, c.birthday ?? null,
+      c.consentAt, c.consentVersion, c.updatedAt),
+    /** Forgets a customer: their details and visit history (the card itself stays). */
+    deleteCustomer: (passId) => db.batch([
+      db.prepare('DELETE FROM customers WHERE pass_id = ?').bind(passId),
+      db.prepare('DELETE FROM visits WHERE pass_id = ?').bind(passId),
+      db.prepare('DELETE FROM message_queue WHERE pass_id = ?').bind(passId),
+    ]),
+    deleteVisitsOf: (passId) => run('DELETE FROM visits WHERE pass_id = ?', passId),
+    visitsOfPass: async (passId) => (await all('SELECT at, stamps FROM visits WHERE pass_id = ? ORDER BY at DESC LIMIT 200', passId)),
+    customersOfCafe: async (cafeId) => (await all('SELECT * FROM customers WHERE cafe_id = ? ORDER BY consent_at', cafeId)).map(toCustomer),
+    /** Per opted-in pass: number of visits, distinct visit days and the last visit. */
+    visitStatsOfCafe: async (cafeId) => all(
+      `SELECT pass_id AS passId, count(*) AS visits, max(at) AS lastAt FROM visits WHERE cafe_id = ? GROUP BY pass_id`, cafeId),
+    visitsOfCafeSince: async (cafeId, since) => all('SELECT pass_id AS passId, at, stamps FROM visits WHERE cafe_id = ? AND at >= ? ORDER BY at', cafeId, since),
+    messagesOfCafe: async (cafeId) => all(
+      'SELECT id, header, body, created_at AS createdAt, total, sent FROM messages WHERE cafe_id = ? ORDER BY id DESC LIMIT 20', cafeId),
+    /** Opted-in passes that would get a message now (Google Wallet cards still in use). */
+    messageRecipients: async (cafeId) => (await one(
+      `SELECT count(*) AS n FROM customers cu WHERE cu.cafe_id = ? AND cu.marketing_ok = 1
+         AND EXISTS (SELECT 1 FROM cards c WHERE c.pass_id = cu.pass_id AND c.redeemed = 0 AND c.wallet = 'google')`, cafeId)).n,
+    /** Queues a message for every opted-in Google pass of the café. Returns {id, total}. */
+    queueMessage: async (cafeId, header, body, now) => {
+      const msg = await one('INSERT INTO messages (cafe_id, header, body, created_at) VALUES (?, ?, ?, ?) RETURNING id', cafeId, header, body, now);
+      const [ins] = await db.batch([
+        db.prepare(`INSERT INTO message_queue (message_id, pass_id)
+                    SELECT ?, cu.pass_id FROM customers cu WHERE cu.cafe_id = ? AND cu.marketing_ok = 1
+                      AND EXISTS (SELECT 1 FROM cards c WHERE c.pass_id = cu.pass_id AND c.redeemed = 0 AND c.wallet = 'google')`)
+          .bind(msg.id, cafeId),
+        db.prepare('UPDATE messages SET total = (SELECT count(*) FROM message_queue WHERE message_id = ?) WHERE id = ?').bind(msg.id, msg.id),
+      ]);
+      return { id: msg.id, total: ins.meta.changes };
+    },
+    /** The next queued sends: message, café and the pass's current card. */
+    nextMessages: async (limit) => (await all(
+      `SELECT q.message_id AS messageId, q.pass_id AS passId, m.header, m.body, m.cafe_id AS cafeId, c.card_id AS cardId
+       FROM message_queue q JOIN messages m ON m.id = q.message_id
+       LEFT JOIN cards c ON c.pass_id = q.pass_id AND c.redeemed = 0
+       ORDER BY q.message_id LIMIT ?`, limit)),
+    /** Marks one queued send done (sent=true if it reached the wallet). */
+    messageDone: (messageId, passId, sent) => db.batch([
+      db.prepare('DELETE FROM message_queue WHERE message_id = ? AND pass_id = ?').bind(messageId, passId),
+      db.prepare('UPDATE messages SET sent = sent + ? WHERE id = ?').bind(sent ? 1 : 0, messageId),
+    ]),
+    /** For the operator: Premium totals across all cafés (numbers only). */
+    premiumTotals: async (since) => one(
+      `SELECT (SELECT count(*) FROM customers) AS optedIn,
+              (SELECT count(*) FROM customers WHERE marketing_ok = 1) AS offers,
+              (SELECT count(*) FROM visits WHERE at >= ?) AS visits30,
+              (SELECT COALESCE(sum(sent), 0) FROM messages WHERE created_at >= ?) AS messagesSent30`, since, since),
   };
 }
