@@ -379,9 +379,16 @@ export function D1Store(db) {
     messageRecipients: async (cafeId) => (await one(
       `SELECT count(*) AS n FROM customers cu WHERE cu.cafe_id = ? AND cu.marketing_ok = 1
          AND EXISTS (SELECT 1 FROM cards c WHERE c.pass_id = cu.pass_id AND c.redeemed = 0)`, cafeId)).n,
-    /** Queues a message for every opted-in pass of the café. Returns {id, total}. */
-    queueMessage: async (cafeId, header, body, now) => {
-      const msg = await one('INSERT INTO messages (cafe_id, header, body, created_at) VALUES (?, ?, ?, ?) RETURNING id', cafeId, header, body, now);
+    /**
+     * Queues a message for every opted-in pass of the café. Returns {id, total}, or null when the café
+     * already sent `limit.max` messages since `limit.since` (checked in the same statement as the insert).
+     */
+    queueMessage: async (cafeId, header, body, now, limit) => {
+      const msg = await one(
+        `INSERT INTO messages (cafe_id, header, body, created_at) SELECT ?1, ?2, ?3, ?4
+         WHERE (SELECT count(*) FROM messages WHERE cafe_id = ?1 AND created_at > ?5) < ?6 RETURNING id`,
+        cafeId, header, body, now, limit ? limit.since : now, limit ? limit.max : 1);
+      if (!msg) return null;
       const [ins] = await db.batch([
         db.prepare(`INSERT INTO message_queue (message_id, pass_id)
                     SELECT ?, cu.pass_id FROM customers cu WHERE cu.cafe_id = ? AND cu.marketing_ok = 1
@@ -391,12 +398,23 @@ export function D1Store(db) {
       ]);
       return { id: msg.id, total: ins.meta.changes };
     },
-    /** The next queued sends: message, café and the pass's current card. */
-    nextMessages: async (limit) => (await all(
-      `SELECT q.message_id AS messageId, q.pass_id AS passId, m.header, m.body, m.cafe_id AS cafeId, c.card_id AS cardId, c.wallet
-       FROM message_queue q JOIN messages m ON m.id = q.message_id
-       LEFT JOIN cards c ON c.pass_id = q.pass_id AND c.redeemed = 0
-       ORDER BY q.message_id LIMIT ?`, limit)),
+    /**
+     * Takes the next queued sends off the queue (so two runs at once never send the same one twice),
+     * with the message, café and the pass's current card.
+     */
+    nextMessages: async (limit) => {
+      const claimed = await all(
+        `DELETE FROM message_queue WHERE rowid IN (SELECT rowid FROM message_queue ORDER BY message_id LIMIT ?)
+         RETURNING message_id AS messageId, pass_id AS passId`, limit);
+      if (!claimed.length) return [];
+      return all(
+        `SELECT json_extract(j.value, '$[0]') AS messageId, json_extract(j.value, '$[1]') AS passId,
+                m.header, m.body, m.cafe_id AS cafeId, c.card_id AS cardId, c.wallet
+         FROM json_each(?) j JOIN messages m ON m.id = json_extract(j.value, '$[0]')
+         LEFT JOIN cards c ON c.pass_id = json_extract(j.value, '$[1]') AND c.redeemed = 0
+         ORDER BY m.id`, JSON.stringify(claimed.map((r) => [r.messageId, r.passId])));
+    },
+
     /** Marks one queued send done (sent=true if it reached the wallet). */
     messageDone: (messageId, passId, sent) => db.batch([
       db.prepare('DELETE FROM message_queue WHERE message_id = ? AND pass_id = ?').bind(messageId, passId),

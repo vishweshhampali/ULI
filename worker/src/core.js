@@ -470,8 +470,12 @@ const ownerView = (c, deps) => {
   };
 };
 
+/** Text shown on passes and pages: control and direction-changing characters removed, spaces tidied. */
+export const plainText = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
+  .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').replace(/\s+/g, ' ').trim();
+
 function cleanReward(r) {
-  const s = String(r ?? '').replace(/\s+/g, ' ').trim();
+  const s = plainText(r);
   return s.length >= 2 && s.length <= 40 ? s : null;
 }
 function cleanColor(c) {
@@ -518,7 +522,7 @@ async function cafeInfo(body, deps) {
 }
 
 function cleanName(name) {
-  const s = String(name || '').replace(/\s+/g, ' ').trim();
+  const s = plainText(name);
   return s.length >= 2 && s.length <= 60 ? s : null;
 }
 function cleanTarget(t) {
@@ -759,7 +763,7 @@ export function cleanConsent(c) {
   if (!c || typeof c !== 'object') return { consent: null };
   const visits = c.visits === true;
   const marketing = c.marketing === true;
-  const text = (v) => (v === undefined || v === null ? '' : String(v).replace(/\s+/g, ' ').trim());
+  const text = (v) => (v === undefined || v === null || typeof v === 'object' ? '' : plainText(v));
   const name = text(c.name) || null;
   if (name && name.length > 40) return { error: 'bad_name' };
   let email = text(c.email).toLowerCase() || null;
@@ -831,6 +835,8 @@ async function insights(body, deps) {
   }
   // Birthdays in the next 7 days (today included).
   const soon = new Map(Array.from({ length: 7 }, (_, i) => [london(now + i * DAY_MS).md, i]));
+  // 29 February birthdays are celebrated on 28 February in other years.
+  if (soon.has('02-28') && !soon.has('02-29') && london(now + (soon.get('02-28') + 1) * DAY_MS).md === '03-01') soon.set('02-29', soon.get('02-28'));
   const birthdays = customers.filter((c) => c.birthday && soon.has(c.birthday))
     .map((c) => ({ name: c.name || 'A customer', birthday: c.birthday, inDays: soon.get(c.birthday) }))
     .sort((a, b) => a.inDays - b.inDays);
@@ -869,15 +875,15 @@ export const MESSAGE_BATCH = 40;
 async function sendMessage(body, deps) {
   const { cafe, error } = await premiumCafe(body, deps);
   if (error) return { ok: false, error };
-  const header = String(body.header || '').replace(/\s+/g, ' ').trim();
-  const text = String(body.body || '').replace(/\s+/g, ' ').trim();
+  const header = plainText(body.header);
+  const text = plainText(body.body);
   if (header.length < 2 || header.length > 40 || text.length < 2 || text.length > 200) return { ok: false, error: 'bad_message' };
   const now = deps.now();
-  const week = Math.floor(now / (7 * DAY_MS));
   if (!(await deps.store.messageRecipients(cafe.id))) return { ok: false, error: 'no_recipients' };
-  const sentThisWeek = await deps.store.bump(`msg:${cafe.id}:${week}`, (week + 2) * 7 * DAY_MS);
-  if (sentThisWeek > MESSAGES_PER_WEEK) return { ok: false, error: 'message_limit' };
-  const { total } = await deps.store.queueMessage(cafe.id, header, text, now);
+  // At most 2 in any 7 days (rolling). Checked in the same database step that saves it, so taps at once can't add a third.
+  const queued = await deps.store.queueMessage(cafe.id, header, text, now, { max: MESSAGES_PER_WEEK, since: now - 7 * DAY_MS });
+  if (!queued) return { ok: false, error: 'message_limit' };
+  const { total } = queued;
   // The first batch goes out after the reply; the cron sends the rest every 10 minutes.
   const work = processMessages(deps, MESSAGE_BATCH);
   if (deps.defer) deps.defer(work); else await work;
@@ -963,6 +969,7 @@ async function updateMyData(body, deps) {
   const before = await deps.store.getCustomer(pass);
   if (!asked.consent) {
     await deps.store.deleteCustomer(pass);
+    if (before) await refreshIphone(card, cafe, deps);
     return { ok: true, customer: null };
   }
   // Sharing more is only possible while the café is on Premium; taking things back always is.
@@ -975,6 +982,7 @@ async function updateMyData(body, deps) {
     ...asked.consent, passId: pass, cafeId: cafe.id, consentAt: now, consentVersion: CONSENT_VERSION, updatedAt: now,
   });
   if (before?.visits && !asked.consent.visits) await deps.store.deleteVisitsOf(pass);
+  if (before?.marketing && !asked.consent.marketing) await refreshIphone(card, cafe, deps);
   return { ok: true, customer: { ...asked.consent, since: now } };
 }
 
@@ -982,6 +990,15 @@ async function deleteMyData(body, deps) {
   const pass = await myPass(body, deps);
   if (!pass) return { ok: false, error: 'bad_link' };
   await deps.store.deleteCustomer(pass);
+  const card = await myCard(pass, deps);
+  const cafe = card && (await deps.store.getCafe(card.cafeId));
+  if (cafe) await refreshIphone(card, cafe, deps);
   return { ok: true };
+}
+
+/** iPhone passes show the latest offer and details note themselves: after a change, ask the iPhone to fetch the pass again. */
+async function refreshIphone(card, cafe, deps) {
+  if (card.wallet !== 'apple' || card.redeemed || !deps.apple) return;
+  await walletCall(deps, 'updateCount', () => deps.apple.updateCount(card, branded(cafe, deps)));
 }
 

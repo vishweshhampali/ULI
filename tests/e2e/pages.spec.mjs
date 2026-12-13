@@ -845,7 +845,8 @@ test.describe('plans and Premium (dashboard)', () => {
         regulars: 2, lapsed: 1, newPerWeek: [0, 0, 0, 0, 1, 1, 2, 1], birthdays: [{ name: 'Sam', birthday: '12-15', inDays: 0 }],
         messages: [{ id: 1, header: 'Friday', body: 'x', createdAt: Date.parse('2026-12-10T09:00:00'), total: 3, sent: 3 }], recipients: 3 },
       sendmessage: { ok: true, total: 3 },
-      customerlist: { ok: true, customers: [{ customer: 'P1P1P1', name: 'Sam, "Jr"', email: 'sam@example.com', birthday: '12-15', offers: true, visitsShared: true, visits: 4, lastVisit: Date.parse('2026-12-12T08:00:00'), joined: Date.parse('2026-12-01T08:00:00') }] },
+      customerlist: { ok: true, customers: [{ customer: 'P1P1P1', name: 'Sam, "Jr"', email: 'sam@example.com', birthday: '12-15', offers: true, visitsShared: true, visits: 4, lastVisit: Date.parse('2026-12-12T08:00:00'), joined: Date.parse('2026-12-01T08:00:00') },
+        { customer: 'P2P2P2', name: '=HYPERLINK("http://x")', email: '', birthday: '', offers: false, visitsShared: false, visits: 0, lastVisit: null, joined: Date.parse('2026-12-02T08:00:00') }] },
     })[b.action]);
     await page.goto('/start.html');
     await page.getByRole('tab', { name: 'Insights' }).click();
@@ -866,6 +867,7 @@ test.describe('plans and Premium (dashboard)', () => {
     const text = await (await import('node:fs/promises')).readFile(await (await download).path(), 'utf8');
     expect(text).toContain('Customer,Name,Email (offers),Birthday,Wants offers');
     expect(text).toContain('P1P1P1,"Sam, ""Jr""",sam@example.com,15 Dec,Yes,Yes,4,');
+    expect(text).toContain('P2P2P2,"\'=HYPERLINK(""http://x"")"'); // never a formula in Excel
   });
 
   test('the operator sees every café and records a payment (admin.html)', async ({ page }) => {

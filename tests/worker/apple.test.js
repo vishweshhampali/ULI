@@ -332,7 +332,8 @@ describe('Apple Wallet: Premium', () => {
 
     // Offers turned off on the customer's page: the offer no longer shows.
     const t = new URL(back.me.value).hash.match(/t=([0-9a-f]+)/)[1];
-    expect((await s.call({ action: 'updatemydata', pass: fan.passId, t, marketing: false, email: '' })).ok).toBe(true);
+    expect((await s.call({ action: 'updatemydata', pass: fan.passId, t, consent: { marketing: false, name: 'Ana' } })).ok).toBe(true);
     expect(JSON.stringify(await passJsonOf(s, fan))).not.toContain('changeMessage');
+    expect(apns.pushes).toHaveLength(2); // the iPhone was told to fetch the pass again
   });
 });

@@ -292,3 +292,13 @@ Cloudflare Workers + D1 for the live backend.
 - Google only returns sign-ins to the registered `/start.html`, so `admin.html` signs in through it: it sets `oauthFor=admin`, and `start.html` stores the result under its own key (`comeagainAdminSession`) and goes straight back to `admin.html`. A non-admin account that signs in there is signed out again.
 - **Owner's decision:** the live database was emptied the same day (11 test cafés, 14 cards, sign-ins, alerts) for a clean start. Passes already in people's Google Wallets stay on their phones but no longer update.
 
+## Extreme-case review (2026-12-13)
+`tests/worker/extreme.test.js` covers hostile input (garbage bodies, wrong types, control characters, floods), races (stamps, rewards and messages at the same moment) and boundaries (trial end, lowered target, target 1, 29 February). Fixed as a result:
+- Queued messages are taken off the queue as they are claimed (`DELETE … RETURNING`), so the cron and a send running together no longer send the same offer twice.
+- The 2-offers limit is a rolling 7 days, checked inside the insert, so taps at the same moment can't add a third. It used to be a calendar week that reset on Thursdays.
+- Names, rewards, consent fields and messages drop control and direction-changing characters (`plainText`).
+- 29 February birthdays show on 28 February in other years.
+- In the customer spreadsheet, a cell starting with = + - @ gets a leading ', so Excel never runs it as a formula.
+- When a customer stops offers or deletes their details, their iPhone pass is told to update (the old offer disappears).
+- Pages send `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `nosniff` and `no-referrer` (`web/_headers`), so the dashboard and admin page can't be framed for clickjacking.
+

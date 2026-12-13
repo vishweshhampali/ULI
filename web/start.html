@@ -780,7 +780,12 @@ $('messageForm').addEventListener('submit', async (e) => {
   say(`Sending to ${res.total} customer${res.total === 1 ? '' : 's'}. It can take a few minutes to reach every card.`, true);
   loadInsights();
 });
-const csvCell = (v) => (/[",\r\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+// Customers typed these values: a leading = + - @ would make Excel run them as a formula, so such cells start with '.
+const csvCell = (v) => {
+  let s = String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
 $('downloadCustomers').addEventListener('click', async () => {
   const res = await api({ action: 'customerlist', cafe: current.id });
   if (!res.ok) { if (res.error !== 'signin') say(ERRORS[res.error] || 'Something went wrong.'); return; }
