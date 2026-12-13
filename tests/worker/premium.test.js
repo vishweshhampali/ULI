@@ -105,7 +105,11 @@ describe('plans and the 30-day trial', () => {
     expect(list.cafes).toEqual([expect.objectContaining({ id: c.id, ownerEmail: OWNER, plan: 'premium', access: 'expired' })]);
     expect(list.premium).toEqual({ optedIn: 0, offers: 0, visits30: 0, messagesSent30: 0 });
     expect((await s.call({ action: 'admincafes', session: c.session })).error).toBe('not_admin');
-    expect((await s.call({ action: 'mycafes', session: admin })).admin).toBe(true);
+    expect(list.email).toBe(ADMIN);
+    expect(list.alerts).toEqual([]);
+    const mine = await s.call({ action: 'mycafes', session: admin });
+    expect(mine.admin).toBeUndefined();
+    expect(mine.alerts).toBeUndefined();
     const before = s.wallet.calls.filter(([n]) => n === 'setupCafe').length;
     expect(await s.call({ action: 'adminrefresh', session: admin })).toEqual({ ok: true, cafes: 1, failed: [] });
     expect(s.wallet.calls.filter(([n]) => n === 'setupCafe').length).toBe(before + 1);

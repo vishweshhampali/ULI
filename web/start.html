@@ -29,7 +29,6 @@
   <span class="hint"><span id="email"></span> <a href="help.html">Help</a> <a href="#" id="signout" class="hidden">Sign out</a></span>
 </header>
 <div id="msg" class="msg hidden"></div>
-<div id="alerts"></div>
 
 <!-- ============ sign in ============ -->
 <section id="signin" class="hidden">
@@ -236,14 +235,6 @@
   </div>
 </section>
 
-<section id="adminBox" class="hidden">
-  <div class="panel">
-    <h2>All cafés (admin)</h2>
-    <p class="hint" id="adminTotals"></p>
-    <button id="adminRefresh" type="button" class="secondary">Refresh all card designs</button>
-    <div id="adminList"></div>
-  </div>
-</section>
 
 <!-- ============ reusable pieces ============ -->
 <template id="basicsTpl">
@@ -330,10 +321,13 @@ const freshIdToken = frag.get('id_token') && frag.get('state') && frag.get('stat
 if (location.hash) history.replaceState(null, '', location.pathname);
 const session = () => ({ session: localStorage.getItem(SESSION_KEY) });
 
+// The admin page (admin.html) signs in through this page, because Google returns only to /start.html.
+// Its session is kept apart from the café owner's, under its own key, and this page never shows admin things.
+const forAdmin = freshIdToken && sessionStorage.getItem('oauthFor') === 'admin';
+sessionStorage.removeItem('oauthFor');
+
 function showSignIn() {
   localStorage.removeItem(SESSION_KEY);
-  $('alerts').innerHTML = '';
-  $('adminBox').classList.add('hidden');
   const state = rand(), nonce = rand();
   sessionStorage.setItem('oauthState', state);
   sessionStorage.setItem('oauthNonce', nonce);
@@ -801,82 +795,12 @@ $('downloadCustomers').addEventListener('click', async () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });
 
-$('adminRefresh').addEventListener('click', async (e) => {
-  if (!confirm('Send every café\'s card design to Google Wallet again? Cards update silently.')) return;
-  e.target.disabled = true;
-  const r = await api({ action: 'adminrefresh' });
-  e.target.disabled = false;
-  if (!r.ok) { say(ERRORS[r.error] || 'Something went wrong.'); return; }
-  say(r.failed.length ? `Updated ${r.cafes - r.failed.length} of ${r.cafes}. Failed: ${r.failed.join(', ')}` : `All ${r.cafes} card designs updated.`, !r.failed.length);
-});
-
-// ---------- operator: every café's plan (payments recorded by hand until card payments exist) ----------
-async function loadAdmin() {
-  const res = await api({ action: 'admincafes' });
-  if (!res.ok) { $('adminBox').classList.add('hidden'); return; }
-  $('adminBox').classList.remove('hidden');
-  const p = res.premium;
-  $('adminTotals').textContent = `Premium, all cafés: ${p.optedIn} customers sharing, ${p.offers} want offers, ${p.visits30} visits and ${p.messagesSent30} messages in 30 days.`;
-  const list = $('adminList');
-  list.replaceChildren(...res.cafes.map((c) => {
-    const row = document.createElement('div');
-    row.className = 'adminRow';
-    const info = document.createElement('div');
-    const b = document.createElement('b');
-    b.textContent = c.name;
-    const status = c.access === 'paid' ? `paid until ${day(c.paidUntil)}` : c.access === 'trial' ? `trial until ${day(c.trialEndsAt)}` : 'expired';
-    info.append(b, document.createElement('br'), `${c.ownerEmail || '–'} · ${c.plan} · ${status}`);
-    const act = document.createElement('div');
-    const button = (label, body) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'secondary small';
-      btn.textContent = label;
-      btn.addEventListener('click', async () => {
-        if (!confirm(`${label} for ${c.name}?`)) return;
-        const r = await api({ action: 'adminsetplan', cafe: c.id, ...body });
-        if (!r.ok) { say(ERRORS[r.error] || 'Something went wrong.'); return; }
-        say(`${c.name}: ${r.cafe.plan}, ${r.cafe.access}.`, true);
-        loadAdmin();
-        const mine = cafes.find((x) => x.id === c.id);
-        if (mine) { Object.assign(mine, r.cafe); if (current?.id === c.id) showCafe(c.id); }
-      });
-      return btn;
-    };
-    act.append(button('+1 month', { extend: 'month' }), button('+1 year', { extend: 'year' }),
-      button(c.plan === 'premium' ? 'Set Basic' : 'Set Premium', { plan: c.plan === 'premium' ? 'basic' : 'premium' }));
-    row.append(info, act);
-    return row;
-  }));
-}
-
-function renderAlerts(alerts) {
-  const box = $('alerts');
-  box.innerHTML = '';
-  if (!alerts) return;
-  const card = document.createElement('div');
-  card.className = 'panel alert';
-  const h = document.createElement('h2');
-  h.textContent = alerts.length ? `Service alerts (last 7 days): ${alerts.length}` : 'Service alerts: none in the last 7 days';
-  card.append(h);
-  for (const a of alerts) {
-    const p = document.createElement('p');
-    const b = document.createElement('strong');
-    b.textContent = `${when(a.createdAt)} · ${a.subject}`;
-    p.append(b, document.createElement('br'), a.body);
-    card.append(p);
-  }
-  box.append(card);
-}
-
 async function load(selectId) {
   const res = await api({ action: 'mycafes' });
   if (!res.ok) { if (res.error !== 'signin') say(ERRORS[res.error] || 'Something went wrong.'); return; }
   $('email').textContent = res.email;
   $('signout').classList.remove('hidden');
   cafes = res.cafes;
-  renderAlerts(res.alerts); // above every view, so an admin without a café still sees them
-  if (res.admin) loadAdmin(); else $('adminBox').classList.add('hidden');
   if (!cafes.length) { startSetup(false); return; }
   const pick = $('cafePick');
   pick.innerHTML = '';
@@ -904,6 +828,12 @@ $('signout').addEventListener('click', async (e) => {
 });
 
 (async () => {
+  if (forAdmin) {
+    const res = await call({ action: 'login', idToken: freshIdToken, nonce: sessionStorage.getItem('oauthNonce') });
+    if (res.ok) localStorage.setItem('comeagainAdminSession', res.session);
+    location.replace(`admin.html${res.ok ? '' : '#failed'}`);
+    return;
+  }
   if (freshIdToken && !(await signIn(freshIdToken))) return;
   if (session().session) load();
   else showSignIn();

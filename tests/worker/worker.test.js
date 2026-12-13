@@ -611,14 +611,16 @@ describe('café owner: cards, download data, removal, alerts', () => {
     expect(await owner({ action: 'removecard', cafe: cafe.cafe.id, code: 'nonsense!' })).toEqual({ ok: false, error: 'bad_code' });
   });
 
-  it('shows recent alerts to admin accounts only', async () => {
+  it('shows recent alerts on the admin page only, never in the café dashboard', async () => {
     s.deps.config.adminEmails = ['admin@example.com'];
     await s.deps.store.addAlert('wallet', 'Google Wallet calls are failing', 'details', s.clock.t, 1000);
     expect((await owner({ action: 'mycafes' })).alerts).toBeUndefined();
-    const admin = await owner({ action: 'mycafes' }, 'admin@example.com');
+    expect((await owner({ action: 'admincafes' })).error).toBe('not_admin');
+    expect((await owner({ action: 'mycafes' }, 'admin@example.com')).alerts).toBeUndefined();
+    const admin = await owner({ action: 'admincafes' }, 'admin@example.com');
     expect(admin.alerts).toEqual([{ kind: 'wallet', subject: 'Google Wallet calls are failing', body: 'details', createdAt: s.clock.t }]);
     s.tick(8 * 24 * 3600 * 1000);
-    expect((await owner({ action: 'mycafes' }, 'admin@example.com')).alerts).toEqual([]);
+    expect((await owner({ action: 'admincafes' }, 'admin@example.com')).alerts).toEqual([]);
   });
 });
 

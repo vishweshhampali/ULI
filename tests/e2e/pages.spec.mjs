@@ -548,7 +548,6 @@ test.describe('café owner page', () => {
     await page.goto('/start.html#id_token=IDTOKEN&state=st');
     await expect(page.locator('#tStamps')).toHaveText('11');
     await expect(page.locator('#tRewards')).toHaveText('1');
-    await expect(page.locator('#alerts')).toBeEmpty(); // not an admin
     await expect(page.locator('#checklist')).toBeHidden(); // customers and stamps: nothing left to set up
 
     await expect(page.locator('#stampLink')).toHaveAttribute('href', 'http://localhost:4173/stamp.html?cafe=corner-cafe-ab12c');
@@ -618,13 +617,50 @@ test.describe('café owner page', () => {
     expect(requests.find((r) => r.action === 'closecafe')).toMatchObject({ cafe: 'corner-cafe-ab12c', confirmName: 'corner café', session: 'SESSION' });
   });
 
-  test('admin accounts see service alerts', async ({ page }) => {
+  test('the café dashboard never shows admin things, even for an admin account', async ({ page }) => {
     await signedIn(page);
-    await mockApi(page, () => ({ ok: true, session: 'SESSION', email: 'admin@example.com', cafes: [],
-      alerts: [{ kind: 'wallet', subject: 'Google Wallet calls are failing', body: 'updateCount 429', createdAt: Date.now() }] }));
+    const requests = await mockApi(page, () => ({ ok: true, session: 'SESSION', email: 'admin@example.com', cafes: [] }));
     await page.goto('/start.html#id_token=IDTOKEN&state=st');
+    await expect(page.getByText('Step 1 of 4')).toBeVisible();
+    await expect(page.getByText(/Service alerts|All cafés/)).toHaveCount(0);
+    expect(requests.map((r) => r.action)).not.toContain('admincafes');
+  });
+
+  test('admin sign-in goes through start.html and lands on admin.html with its own session', async ({ page }) => {
+    await page.addInitScript(() => {
+      if (!sessionStorage.getItem('oauthState')) {
+        sessionStorage.setItem('oauthState', 'st'); sessionStorage.setItem('oauthNonce', 'nn'); sessionStorage.setItem('oauthFor', 'admin');
+      }
+    });
+    const requests = await mockApi(page, (b) => ({
+      login: { ok: true, session: 'ADMINSESSION', email: 'admin@example.com' },
+      admincafes: { ok: true, email: 'admin@example.com', premium: { optedIn: 0, offers: 0, visits30: 0, messagesSent30: 0 }, cafes: [],
+        alerts: [{ kind: 'wallet', subject: 'Google Wallet calls are failing', body: 'updateCount 429', createdAt: Date.now() }] },
+    })[b.action]);
+    await page.goto('/start.html#id_token=IDTOKEN&state=st');
+    await expect(page).toHaveURL(/\/admin\.html$/);
     await expect(page.getByText('Service alerts (last 7 days): 1')).toBeVisible();
-    await expect(page.getByText('Google Wallet calls are failing')).toBeVisible();
+    expect(await page.evaluate(() => [localStorage.getItem('comeagainAdminSession'), localStorage.getItem('comeagainSession')])).toEqual(['ADMINSESSION', null]);
+    expect(requests.map((r) => r.action)).toEqual(['login', 'admincafes']);
+  });
+
+  test('admin page: sign-in returns to start.html; a non-admin account is signed out there', async ({ page }) => {
+    await page.goto('/admin.html');
+    const href = await page.locator('#signinLink').getAttribute('href');
+    expect(new URL(href).searchParams.get('redirect_uri')).toBe('http://localhost:4173/start.html');
+    expect(await page.evaluate(() => sessionStorage.getItem('oauthFor'))).toBe('admin');
+    await expect(page.getByRole('link', { name: "Sign in to your café's dashboard" })).toBeVisible();
+
+    await page.evaluate(() => localStorage.setItem('comeagainAdminSession', 'S'));
+    const requests = await mockApi(page, (b) => ({
+      admincafes: { ok: false, error: 'not_admin' },
+      mycafes: { ok: true, email: 'owner@example.com', cafes: [] },
+      logout: { ok: true },
+    })[b.action]);
+    await page.reload();
+    await expect(page.getByText('owner@example.com can\'t open the admin page')).toBeVisible();
+    expect(requests.map((r) => r.action)).toEqual(['admincafes', 'mycafes', 'logout']);
+    expect(await page.evaluate(() => localStorage.getItem('comeagainAdminSession'))).toBeNull();
   });
 
   test('stays signed in after closing the page; Sign out ends it', async ({ page }) => {
@@ -832,20 +868,17 @@ test.describe('plans and Premium (dashboard)', () => {
     expect(text).toContain('P1P1P1,"Sam, ""Jr""",sam@example.com,15 Dec,Yes,Yes,4,');
   });
 
-  test('the operator sees every café and records a payment', async ({ page }) => {
-    const cafe = { ...base, plan: 'basic', premium: false, open: true, access: 'trial', trialEndsAt: Date.now() + DAY, paidUntil: null };
-    await signedIn(page);
+  test('the operator sees every café and records a payment (admin.html)', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('comeagainAdminSession', 'SESSION'));
     const requests = await mockApi(page, (b) => ({
-      mycafes: { ok: true, email: 'admin@example.com', cafes: [cafe], alerts: [], admin: true },
-      cafecards: summary,
-      admincafes: { ok: true, premium: { optedIn: 7, offers: 3, visits30: 40, messagesSent30: 2 },
+      admincafes: { ok: true, email: 'admin@example.com', alerts: [], premium: { optedIn: 7, offers: 3, visits30: 40, messagesSent30: 2 },
         cafes: [{ id: 'other-1', name: 'Other Café', ownerEmail: 'o@example.com', plan: 'premium', access: 'expired', trialEndsAt: 1, paidUntil: null, createdAt: 1 }] },
       adminsetplan: { ok: true, cafe: { id: 'other-1', name: 'Other Café', plan: 'premium', access: 'paid', trialEndsAt: 1, paidUntil: Date.now() + 30 * DAY } },
     })[b.action]);
-    await page.goto('/start.html');
+    await page.goto('/admin.html');
     await expect(page.locator('#adminTotals')).toContainText('7 customers sharing');
-    await expect(page.locator('#adminList')).toContainText('Other Café');
     await expect(page.locator('#adminList')).toContainText('o@example.com · premium · expired');
+    await expect(page.getByText('Service alerts: none in the last 7 days')).toBeVisible();
     page.once('dialog', (d) => d.accept());
     await page.getByRole('button', { name: '+1 month' }).click();
     await expect(page.locator('#msg')).toContainText('Other Café: premium, paid.');

@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Comeagain admin</title>
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<style>
+  .adminTag { background: #1a1a1a; color: #fff; font-size: .7rem; font-weight: 800; letter-spacing: .06em; padding: .2rem .5rem; border-radius: .3rem; margin-left: .5rem; vertical-align: middle; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="wordmark" href="index.html"><img src="assets/mark.svg" alt="">Comeagain<span class="adminTag">ADMIN</span></a>
+  <span class="hint"><span id="email"></span> <a href="#" id="signout" class="hidden">Sign out</a></span>
+</header>
+<div id="msg" class="msg hidden"></div>
+
+<section id="signin" class="hidden">
+  <h1>Comeagain admin</h1>
+  <p>For the people who run Comeagain: every café, plans and payments, and service alerts.</p>
+  <p class="hint">Café owners: this isn't your page. <a href="start.html">Sign in to your café's dashboard</a>.</p>
+  <a id="signinLink"><button class="big">Admin sign in with Google</button></a>
+</section>
+
+<section id="notAdmin" class="hidden">
+  <h1>Not an admin account</h1>
+  <p><span id="notAdminEmail"></span> can't open the admin page. You've been signed out here.</p>
+  <p><a href="start.html">Go to the café dashboard</a> · <a href="#" id="tryAgain">Sign in with another account</a></p>
+</section>
+
+<section id="admin" class="hidden">
+  <h1>All cafés</h1>
+  <div id="alerts"></div>
+  <div class="panel">
+    <p class="hint" id="adminTotals"></p>
+    <button id="adminRefresh" type="button" class="secondary">Refresh all card designs</button>
+    <div id="adminList"></div>
+  </div>
+</section>
+
+<script type="module">
+import { call } from './api.js';
+import { GOOGLE_CLIENT_ID } from './config.js';
+
+const $ = (id) => document.getElementById(id);
+const KEY = 'comeagainAdminSession';
+const ERRORS = {
+  not_admin: 'This account is not an admin.',
+  not_found: 'That café no longer exists.',
+  bad_plan: 'Unknown plan.',
+};
+const say = (text, ok = false) => { $('msg').textContent = text; $('msg').className = `msg ${ok ? 'ok' : 'bad'}`; };
+const show = (v) => ['signin', 'notAdmin', 'admin'].forEach((x) => $(x).classList.toggle('hidden', x !== v));
+const rand = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+const day = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+const when = (ms) => new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+function showSignIn() {
+  localStorage.removeItem(KEY);
+  const state = rand(), nonce = rand();
+  sessionStorage.setItem('oauthState', state);
+  sessionStorage.setItem('oauthNonce', nonce);
+  sessionStorage.setItem('oauthFor', 'admin'); // start.html hands the session back to this page
+  const q = new URLSearchParams({
+    client_id: GOOGLE_CLIENT_ID, redirect_uri: `${location.origin}/start.html`,
+    response_type: 'id_token', scope: 'openid email', prompt: 'select_account', state, nonce,
+  });
+  $('signinLink').href = `https://accounts.google.com/o/oauth2/v2/auth?${q}`;
+  $('email').textContent = '';
+  $('signout').classList.add('hidden');
+  show('signin');
+}
+
+async function api(body) {
+  const res = await call({ ...body, session: localStorage.getItem(KEY) });
+  if (res.error === 'signin') showSignIn();
+  return res;
+}
+
+async function notAdmin(email) {
+  await call({ action: 'logout', session: localStorage.getItem(KEY) });
+  localStorage.removeItem(KEY);
+  $('notAdminEmail').textContent = email || 'This account';
+  show('notAdmin');
+}
+
+function renderAlerts(alerts) {
+  const box = $('alerts');
+  box.innerHTML = '';
+  const card = document.createElement('div');
+  card.className = 'panel alert';
+  const h = document.createElement('h2');
+  h.textContent = alerts.length ? `Service alerts (last 7 days): ${alerts.length}` : 'Service alerts: none in the last 7 days';
+  card.append(h);
+  for (const a of alerts) {
+    const p = document.createElement('p');
+    const b = document.createElement('strong');
+    b.textContent = `${when(a.createdAt)} · ${a.subject}`;
+    p.append(b, document.createElement('br'), a.body);
+    card.append(p);
+  }
+  box.append(card);
+}
+
+async function load() {
+  const res = await api({ action: 'admincafes' });
+  if (res.error === 'signin') return;
+  if (res.error === 'not_admin') { const me = await api({ action: 'mycafes' }); await notAdmin(me.email); return; }
+  if (!res.ok) { say('Something went wrong.'); return; }
+  $('email').textContent = res.email;
+  $('signout').classList.remove('hidden');
+  show('admin');
+  renderAlerts(res.alerts || []);
+  const p = res.premium;
+  $('adminTotals').textContent = `${res.cafes.length} cafés. Premium, all cafés: ${p.optedIn} customers sharing, ${p.offers} want offers, `
+    + `${p.visits30} visits and ${p.messagesSent30} messages in 30 days.`;
+  $('adminList').replaceChildren(...res.cafes.map((c) => {
+    const row = document.createElement('div');
+    row.className = 'adminRow';
+    const info = document.createElement('div');
+    const b = document.createElement('b');
+    b.textContent = c.name;
+    const status = c.access === 'paid' ? `paid until ${day(c.paidUntil)}` : c.access === 'trial' ? `trial until ${day(c.trialEndsAt)}` : 'expired';
+    info.append(b, document.createElement('br'), `${c.ownerEmail || '–'} · ${c.plan} · ${status}`);
+    const act = document.createElement('div');
+    const button = (label, body) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'secondary small';
+      btn.textContent = label;
+      btn.addEventListener('click', async () => {
+        if (!confirm(`${label} for ${c.name}?`)) return;
+        const r = await api({ action: 'adminsetplan', cafe: c.id, ...body });
+        if (!r.ok) { say(ERRORS[r.error] || 'Something went wrong.'); return; }
+        say(`${c.name}: ${r.cafe.plan}, ${r.cafe.access}.`, true);
+        load();
+      });
+      return btn;
+    };
+    act.append(button('+1 month', { extend: 'month' }), button('+1 year', { extend: 'year' }),
+      button(c.plan === 'premium' ? 'Set Basic' : 'Set Premium', { plan: c.plan === 'premium' ? 'basic' : 'premium' }));
+    row.append(info, act);
+    return row;
+  }));
+}
+
+$('adminRefresh').addEventListener('click', async (e) => {
+  if (!confirm('Send every café\'s card design to Google Wallet again? Cards update silently.')) return;
+  e.target.disabled = true;
+  const r = await api({ action: 'adminrefresh' });
+  e.target.disabled = false;
+  if (!r.ok) { say(ERRORS[r.error] || 'Something went wrong.'); return; }
+  say(r.failed.length ? `Updated ${r.cafes - r.failed.length} of ${r.cafes}. Failed: ${r.failed.join(', ')}` : `All ${r.cafes} card designs updated.`, !r.failed.length);
+});
+
+$('signout').addEventListener('click', async (e) => {
+  e.preventDefault();
+  await call({ action: 'logout', session: localStorage.getItem(KEY) });
+  showSignIn();
+});
+$('tryAgain').addEventListener('click', (e) => { e.preventDefault(); showSignIn(); location.href = $('signinLink').href; });
+
+if (location.hash === '#failed') { history.replaceState(null, '', location.pathname); showSignIn(); say('Sign-in did not work. Please try again.'); }
+else if (localStorage.getItem(KEY)) load();
+else showSignIn();
+</script>
+</body>
+</html>

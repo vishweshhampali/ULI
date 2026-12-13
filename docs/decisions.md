@@ -287,3 +287,8 @@ Cloudflare Workers + D1 for the live backend.
 - **Retention:** visits are kept for 2 years. All customer data goes 30 days after a café leaves Premium or its trial or payment ends, and at once when a card is removed or the café closes.
 - **Branding:** a small "Powered by Comeagain" stays at the bottom of the join page, poster and table cards. Cards without a café logo now show a neutral cup (`assets/default-logo.png`) instead of the Comeagain mark. An admin button re-sends every café design.
 
+## Admin page separate from the café dashboard (2026-12-13)
+- **Owner's decision:** the operator's view (every café, plans and payments, alerts, design refresh) moved out of `start.html` into `admin.html`, with its own "Admin" link on the home page next to "Café owner sign in". `mycafes` now returns only the signed-in owner's own cafés, even for an admin. Alerts come with `admincafes`.
+- Google only returns sign-ins to the registered `/start.html`, so `admin.html` signs in through it: it sets `oauthFor=admin`, and `start.html` stores the result under its own key (`comeagainAdminSession`) and goes straight back to `admin.html`. A non-admin account that signs in there is signed out again.
+- **Owner's decision:** the live database was emptied the same day (11 test cafés, 14 cards, sign-ins, alerts) for a clean start. Passes already in people's Google Wallets stay on their phones but no longer update.
+

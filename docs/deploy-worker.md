@@ -45,7 +45,7 @@ In Google Cloud console, in the same project:
   and milliseconds only) to Workers Logs, and adds a `Server-Timing` header. Set it to `"0"` to turn
   them off. Cloudflare's own per-request log stays off (`invocation_logs = false`), because it would
   record visitors' IP addresses.
-- **Alerts:** sign in on `start.html` with an `ADMIN_EMAILS` account to see the last 7 days.
+- **Admin:** `admin.html` (linked as "Admin" on the home page). Sign in with an `ADMIN_EMAILS` account to see every café, plans and payments, and the last 7 days of alerts. The café dashboard (`start.html`) never shows these, even to an admin.
 
 ## Changing database location
 This was done on 2026-12-12, from Singapore to Western Europe:

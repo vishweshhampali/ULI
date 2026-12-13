@@ -578,12 +578,8 @@ async function ownedCafe(body, deps) {
 async function myCafes(body, deps) {
   const email = await owner(body, deps);
   if (!email) return { ok: false, error: 'signin' };
-  const res = { ok: true, email, cafes: (await deps.store.cafesByOwner(email)).map((c) => ownerView(c, deps)) };
-  if (deps.config.adminEmails.includes(email)) {
-    res.admin = true;
-    res.alerts = await deps.store.recentAlerts(deps.now() - ALERTS_SHOWN_MS);
-  }
-  return res;
+  // Only the signed-in owner's own cafés. The operator's view of every café is a separate page (admin.html).
+  return { ok: true, email, cafes: (await deps.store.cafesByOwner(email)).map((c) => ownerView(c, deps)) };
 }
 
 /**
@@ -694,7 +690,7 @@ async function setPlan(body, deps) {
   return { ok: true, cafe: ownerView({ ...cafe, plan, basicSince: plan === 'basic' && cafe.plan === 'premium' ? now : cafe.basicSince }, deps) };
 }
 
-/** The operator: every café with its plan, and Premium totals (numbers only). */
+/** The operator (admin.html): every café with its plan, service alerts, and Premium totals (numbers only). */
 async function adminCafes(body, deps) {
   const email = await owner(body, deps);
   if (!email) return { ok: false, error: 'signin' };
@@ -704,7 +700,8 @@ async function adminCafes(body, deps) {
     id: c.id, name: c.name, ownerEmail: c.ownerEmail, plan: c.plan, access: access(c, now),
     trialEndsAt: c.trialEndsAt, paidUntil: c.paidUntil, createdAt: c.createdAt,
   }));
-  return { ok: true, cafes, premium: await deps.store.premiumTotals(now - 30 * DAY_MS) };
+  const [premium, alerts] = await Promise.all([deps.store.premiumTotals(now - 30 * DAY_MS), deps.store.recentAlerts(now - ALERTS_SHOWN_MS)]);
+  return { ok: true, email, cafes, premium, alerts };
 }
 
 /** The operator re-sends every café's card design to Google Wallet (e.g. after the default logo changed). */
