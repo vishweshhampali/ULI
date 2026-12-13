@@ -5,12 +5,14 @@
  *   createSaveLink(card, cafe) -> url     register the pass and return its download link (.pkpass)
  *   updateCount(card, cafe)               tell the iPhones holding the pass to fetch it again (silent push)
  *   markRedeemed(oldCard, newCard, cafe)  same, for the fresh card (new QR code)
+ *   addMessage(card, cafe, msg)           Premium offer: the pass shows it on its back, with a notification
  * Plus what Apple's update web service needs (see apple-service.js):
  *   passFile({card, cafe, saved, logoPng}) -> .pkpass bytes, authToken(passId), checkAuth(header, passId)
  *
  * How Apple updates work: the iPhone registers (device ID + push token) at our web service; after a change we
  * send an empty silent push; the iPhone then asks which passes changed and downloads them again.
- * No changeMessage is ever set, so updates never show a notification (no push marketing).
+ * Stamps and design changes never show a notification. The one exception is a Premium café's offer, sent only to
+ * customers who asked for offers: that back field has a changeMessage, so Wallet shows it on the lock screen.
  *
  * config: {passTypeId, teamId, passCertPem, passKeyPem, apnsKeyPem, apnsKeyId, authSecret, publicBase,
  *          store, assets(path) -> bytes, fetchFn?, nowMs?}
@@ -87,6 +89,7 @@ export function AppleWalletProvider(config) {
       ? ` You can save a reward for later: it lasts ${cafe.saveDays} days${cafe.saveMax > 1 ? `, and you can keep up to ${cafe.saveMax}` : ''}.`
       : '';
     const back = [];
+    if (card.message) back.push({ key: 'offer', label: card.message.header, value: card.message.body, changeMessage: '%@' });
     if (full) back.push({ key: 'status', label: 'Card complete!', value: `Show this card at the counter to collect your reward: ${reward}.` });
     if (saved.length) {
       back.push({ key: 'saved', label: `Saved rewards: ${saved.length}`,
@@ -95,7 +98,9 @@ export function AppleWalletProvider(config) {
     back.push({ key: 'rule', label: 'Reward', value: `Collect ${cafe.target} stamps, get ${reward}.${rule}` });
     if (card.meUrl) back.push({ key: 'me', label: 'Your details and privacy', value: card.meUrl });
     back.push({ key: 'privacy', label: 'Privacy',
-      value: `This stamp card keeps a random card number and your stamps, nothing that says who you are. ${config.publicBase}/privacy.html` });
+      value: card.shared
+        ? `This stamp card keeps a random card number, your stamps and the details you chose to share (see Your details above). ${config.publicBase}/privacy.html`
+        : `This stamp card keeps a random card number and your stamps, nothing that says who you are. ${config.publicBase}/privacy.html` });
     return {
       formatVersion: 1,
       passTypeIdentifier: config.passTypeId,
@@ -181,5 +186,6 @@ export function AppleWalletProvider(config) {
     },
     async updateCount(card) { await changed(card.passId); },
     async markRedeemed(oldCard, newCard) { await changed(newCard.passId); },
+    async addMessage(card, cafe, msg) { await pushAll(await store.setAppleMessage(card.passId, msg.messageId, now())); },
   };
 }

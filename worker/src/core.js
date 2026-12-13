@@ -778,7 +778,7 @@ export function cleanConsent(c) {
 }
 
 /** The customer's own page for this card: see, change or delete what they shared. */
-async function meUrlOf(passId, deps) {
+export async function meUrlOf(passId, deps) {
   if (!deps.customerToken || !deps.config.publicBase) return null;
   return `${deps.config.publicBase}/me.html#p=${passId}&t=${await deps.customerToken(passId)}`;
 }
@@ -868,7 +868,7 @@ async function customerList(body, deps) {
 const MESSAGES_PER_WEEK = 2;
 export const MESSAGE_BATCH = 40;
 
-/** Premium: a short message on the cards of customers who asked for offers (Google Wallet shows a notification). */
+/** Premium: a short message on the cards of customers who asked for offers (both wallets show a notification). */
 async function sendMessage(body, deps) {
   const { cafe, error } = await premiumCafe(body, deps);
   if (error) return { ok: false, error };
@@ -897,8 +897,12 @@ export async function processMessages(deps, limit = MESSAGE_BATCH) {
     const cafe = cafes.get(r.cafeId);
     let ok = false;
     if (cafe && r.cardId && premiumOn(cafe, deps.now())) {
-      const card = { cardId: r.cardId, passId: r.passId, cafeId: r.cafeId };
-      ok = await walletCall(deps, 'addMessage', () => deps.wallet.addMessage(card, branded(cafe, deps), { id: `m${r.messageId}`, header: r.header, body: r.body }));
+      const card = { cardId: r.cardId, passId: r.passId, cafeId: r.cafeId, wallet: r.wallet };
+      const wallet = walletOf(card, deps);
+      if (wallet) {
+        ok = await walletCall(deps, 'addMessage', () => wallet.addMessage(card, branded(cafe, deps),
+          { id: `m${r.messageId}`, messageId: r.messageId, header: r.header, body: r.body }));
+      }
     }
     await deps.store.messageDone(r.messageId, r.passId, ok);
     if (ok) sent += 1;

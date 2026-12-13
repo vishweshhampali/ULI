@@ -295,9 +295,24 @@ export function D1Store(db) {
     touchApplePassesOfCafe: (cafeId, now) => run('UPDATE apple_passes SET updated_at = MAX(updated_at + 1, ?) WHERE cafe_id = ?', now, cafeId),
     /** What an iPhone pass shows right now: its active card and when the pass last changed. */
     applePass: async (passId) => {
-      const r = await one(`SELECT a.updated_at AS pass_updated_at, c.* FROM apple_passes a
-                           JOIN cards c ON c.pass_id = a.pass_id AND c.redeemed = 0 WHERE a.pass_id = ?`, passId);
-      return r && { card: toCard(r), updatedAt: r.pass_updated_at };
+      const r = await one(`SELECT a.updated_at AS pass_updated_at, c.*, cu.pass_id AS cu_pass, cu.marketing_ok AS cu_offers,
+                                  m.header AS m_header, m.body AS m_body
+                           FROM apple_passes a JOIN cards c ON c.pass_id = a.pass_id AND c.redeemed = 0
+                           LEFT JOIN customers cu ON cu.pass_id = a.pass_id
+                           LEFT JOIN messages m ON m.id = a.message_id
+                           WHERE a.pass_id = ?`, passId);
+      if (!r) return null;
+      // The latest offer shows only while the customer still wants offers.
+      const message = r.m_header && r.cu_offers ? { header: r.m_header, body: r.m_body } : null;
+      return { card: toCard(r), updatedAt: r.pass_updated_at, customer: !!r.cu_pass, message };
+    },
+    /** Premium offer on an iPhone pass: the pass shows it from now on. Returns the push tokens (one round trip). */
+    setAppleMessage: async (passId, messageId, now) => {
+      const [, rows] = await db.batch([
+        db.prepare('UPDATE apple_passes SET message_id = ?, updated_at = MAX(updated_at + 1, ?) WHERE pass_id = ?').bind(messageId, now, passId),
+        db.prepare('SELECT push_token FROM apple_devices WHERE pass_id = ?').bind(passId),
+      ]);
+      return (rows.results || []).map((r) => r.push_token);
     },
     /** Returns 'new' or 'existing'; null if there is no such pass. */
     registerAppleDevice: async (deviceId, passId, pushToken, now) => {
@@ -360,17 +375,17 @@ export function D1Store(db) {
     visitsOfCafeSince: async (cafeId, since) => all('SELECT pass_id AS passId, at, stamps FROM visits WHERE cafe_id = ? AND at >= ? ORDER BY at', cafeId, since),
     messagesOfCafe: async (cafeId) => all(
       'SELECT id, header, body, created_at AS createdAt, total, sent FROM messages WHERE cafe_id = ? ORDER BY id DESC LIMIT 20', cafeId),
-    /** Opted-in passes that would get a message now (Google Wallet cards still in use). */
+    /** Opted-in passes that would get a message now (cards still in use, Google or Apple Wallet). */
     messageRecipients: async (cafeId) => (await one(
       `SELECT count(*) AS n FROM customers cu WHERE cu.cafe_id = ? AND cu.marketing_ok = 1
-         AND EXISTS (SELECT 1 FROM cards c WHERE c.pass_id = cu.pass_id AND c.redeemed = 0 AND c.wallet = 'google')`, cafeId)).n,
-    /** Queues a message for every opted-in Google pass of the café. Returns {id, total}. */
+         AND EXISTS (SELECT 1 FROM cards c WHERE c.pass_id = cu.pass_id AND c.redeemed = 0)`, cafeId)).n,
+    /** Queues a message for every opted-in pass of the café. Returns {id, total}. */
     queueMessage: async (cafeId, header, body, now) => {
       const msg = await one('INSERT INTO messages (cafe_id, header, body, created_at) VALUES (?, ?, ?, ?) RETURNING id', cafeId, header, body, now);
       const [ins] = await db.batch([
         db.prepare(`INSERT INTO message_queue (message_id, pass_id)
                     SELECT ?, cu.pass_id FROM customers cu WHERE cu.cafe_id = ? AND cu.marketing_ok = 1
-                      AND EXISTS (SELECT 1 FROM cards c WHERE c.pass_id = cu.pass_id AND c.redeemed = 0 AND c.wallet = 'google')`)
+                      AND EXISTS (SELECT 1 FROM cards c WHERE c.pass_id = cu.pass_id AND c.redeemed = 0)`)
           .bind(msg.id, cafeId),
         db.prepare('UPDATE messages SET total = (SELECT count(*) FROM message_queue WHERE message_id = ?) WHERE id = ?').bind(msg.id, msg.id),
       ]);
@@ -378,7 +393,7 @@ export function D1Store(db) {
     },
     /** The next queued sends: message, café and the pass's current card. */
     nextMessages: async (limit) => (await all(
-      `SELECT q.message_id AS messageId, q.pass_id AS passId, m.header, m.body, m.cafe_id AS cafeId, c.card_id AS cardId
+      `SELECT q.message_id AS messageId, q.pass_id AS passId, m.header, m.body, m.cafe_id AS cafeId, c.card_id AS cardId, c.wallet
        FROM message_queue q JOIN messages m ON m.id = q.message_id
        LEFT JOIN cards c ON c.pass_id = q.pass_id AND c.redeemed = 0
        ORDER BY q.message_id LIMIT ?`, limit)),

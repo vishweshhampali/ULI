@@ -60,7 +60,7 @@ function setup({ apple = true } = {}) {
     } },
     ...(apple ? {
       APPLE_PASS_TYPE_ID: TYPE, APPLE_TEAM_ID: 'TEAM123456', APPLE_PASS_CERT: keys.cert, APPLE_PASS_KEY: keys.key,
-      APPLE_APNS_KEY: keys.apns, APPLE_APNS_KEY_ID: 'KEYID12345', APPLE_AUTH_SECRET: 'test-auth-secret', PAGES_BASE: BASE,
+      APPLE_APNS_KEY: keys.apns, APPLE_APNS_KEY_ID: 'KEYID12345', APPLE_AUTH_SECRET: 'test-auth-secret', PAGES_BASE: BASE, CUSTOMER_LINK_SECRET: 'test-link-secret',
     } : {}),
   };
   const clock = { t: Date.parse('2026-12-12T09:00:00Z') };
@@ -293,5 +293,46 @@ describe('Apple Wallet: updates', () => {
     expect(list.serialNumbers).toEqual([c.passId]);
     const pass = JSON.parse(new TextDecoder().decode(unzip(new Uint8Array(await (await s.http(`/apple/v1/passes/${TYPE}/${c.passId}`, { headers: c.auth })).arrayBuffer()))['pass.json']));
     expect(pass.backgroundColor).toBe('rgb(29, 78, 137)');
+  });
+});
+
+describe('Apple Wallet: Premium', () => {
+  const passJsonOf = async (s, c) => JSON.parse(new TextDecoder().decode(unzip(new Uint8Array(
+    await (await s.http(`/apple/v1/passes/${TYPE}/${c.passId}`, { headers: c.auth })).arrayBuffer()))['pass.json']));
+
+  it('the pass links to "Your details"; an offer shows on the back with a notification, only for customers who asked', async () => {
+    const s = setup();
+    const cafe = await s.call({ action: 'signup', idToken: `good:${OWNER}`, nonce: NONCE, name: 'Bean Bar', target: 3 });
+    const { session } = await s.call({ action: 'login', idToken: `good:${OWNER}`, nonce: NONCE });
+    expect((await s.call({ action: 'setplan', session, cafe: cafe.cafe.id, plan: 'premium' })).ok).toBe(true);
+    const joinIphone = async (consent) => {
+      const joined = await s.call({ action: 'join', cafe: cafe.cafe.id, wallet: 'apple', ...(consent ? { consent } : {}) });
+      const link = new URL(joined.link);
+      const passId = link.pathname.match(/([0-9A-Z]{26})\.pkpass$/)[1];
+      return { passId, auth: { Authorization: `ApplePass ${link.searchParams.get('t')}` } };
+    };
+    const fan = await joinIphone({ marketing: true, name: 'Ana', email: 'ana@example.com' });
+    const quiet = await joinIphone({ visits: true });
+    await register(s, fan);
+    await register(s, quiet, 'f0e1d2c3b4a5f0e1d2c3', 'cd'.repeat(32));
+
+    let pass = await passJsonOf(s, fan);
+    const back = Object.fromEntries(pass.storeCard.backFields.map((f) => [f.key, f]));
+    expect(back.me.value).toMatch(new RegExp(`^${BASE}/me\\.html#p=${fan.passId}&t=[0-9a-f]{40}$`));
+    expect(back.privacy.value).toContain('details you chose to share');
+    expect(back.offer).toBeUndefined();
+
+    expect(await s.call({ action: 'sendmessage', session, cafe: cafe.cafe.id, header: 'Friday', body: 'Double stamps all day' }))
+      .toEqual({ ok: true, total: 1 });
+    expect(apns.pushes).toHaveLength(1); // only the customer who asked for offers
+    expect(apns.pushes[0].url).toContain(PUSH);
+    pass = await passJsonOf(s, fan);
+    expect(pass.storeCard.backFields[0]).toEqual({ key: 'offer', label: 'Friday', value: 'Double stamps all day', changeMessage: '%@' });
+    expect(JSON.stringify(await passJsonOf(s, quiet))).not.toContain('changeMessage');
+
+    // Offers turned off on the customer's page: the offer no longer shows.
+    const t = new URL(back.me.value).hash.match(/t=([0-9a-f]+)/)[1];
+    expect((await s.call({ action: 'updatemydata', pass: fan.passId, t, marketing: false, email: '' })).ok).toBe(true);
+    expect(JSON.stringify(await passJsonOf(s, fan))).not.toContain('changeMessage');
   });
 });
