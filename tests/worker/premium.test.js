@@ -335,7 +335,9 @@ describe('Google Wallet: details link and messages', () => {
     await w.updateCount({ cardId: 'C', passId: 'P', count: 1, meUrl: 'https://w/me.html#p=P&t=x' }, cafe);
     expect(sent.at(-1).body.linksModuleData).toEqual({ uris: [{ id: 'me', uri: 'https://w/me.html#p=P&t=x', description: 'Your details and privacy' }] });
     await w.updateCount({ cardId: 'C', passId: 'P', count: 1 }, cafe);
-    expect(sent.at(-1).body.linksModuleData).toBeUndefined();
+    expect(sent.at(-1).body.linksModuleData).toEqual({ uris: [] }); // the link goes once it no longer applies
+    await w.createSaveLink({ cardId: 'C2', passId: 'P2', count: 0 }, cafe);
+    expect(sent.find((x) => x.url.endsWith('/loyaltyObject') && x.method === 'POST').body.linksModuleData).toBeUndefined();
     await w.addMessage({ passId: 'P' }, cafe, { id: 'm1', header: 'Hi', body: 'Double stamps' });
     expect(sent.at(-1)).toMatchObject({ method: 'POST', url: expect.stringMatching(/loyaltyObject\/33\.P\/addMessage$/),
       body: { message: { id: 'm1', header: 'Hi', body: 'Double stamps', messageType: 'TEXT_AND_NOTIFY' } } });

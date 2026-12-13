@@ -82,6 +82,21 @@ test.describe('stamp page', () => {
     await expect(page.getByPlaceholder('ABCD-EFGH')).toHaveValue('');
   });
 
+  test('a mistaken stamp can be undone: Undo takes back the same number', async ({ page }) => {
+    const requests = await mockApi(page, (b) => (b.action === 'unstamp'
+      ? { ok: true, removed: b.stamps, card: card(2) } : { ok: true, added: b.stamps || 1, card: card(5) }));
+    await openStamp(page);
+    await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
+    await page.getByRole('button', { name: 'Use code' }).click();
+    for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'One stamp more' }).click();
+    await page.getByRole('button', { name: 'Confirm 3 stamps' }).click();
+    await page.getByRole('button', { name: 'Undo: take these 3 stamps back' }).click();
+    await expect(page.locator('#resultMsg')).toHaveText('3 stamps taken back. Stamp again with the right number.');
+    await expect(page.locator('#resultCount')).toHaveText('2/9');
+    await expect(page.locator('#undo')).toBeHidden(); // nothing more to undo
+    expect(requests.at(-1)).toMatchObject({ action: 'unstamp', card: CARD, stamps: 3 });
+  });
+
   test('several items: + picks the number of stamps, sent in one request', async ({ page }) => {
     const requests = await mockApi(page, (b) => ({ ok: true, added: b.stamps, card: card(2 + b.stamps) }));
     await openStamp(page);
@@ -302,6 +317,14 @@ test.describe('join page', () => {
     await page.goto('/join.html?c=cafe-a');
     await expect(page.locator('#offer')).toHaveText('Collect 8 stamps, get Free coffee.');
     await expect(page.getByRole('button', { name: 'Add to Google Wallet' })).toHaveCSS('background-color', 'rgb(30, 107, 82)');
+  });
+
+  test('a Premium café: a second scan explains how to share details without a second card', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('card:cafe-a', '1'));
+    await mockApi(page, () => ({ ...INFO, cafe: { ...INFO.cafe, premium: true } }));
+    await page.goto('/join.html?c=cafe-a');
+    await expect(page.getByText("Don't get a second card")).toBeVisible();
+    await expect(page.locator('#share')).toBeHidden();
   });
 
   test('a second scan on the same phone points to the existing card instead of making another', async ({ page }) => {

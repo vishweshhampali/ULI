@@ -26,6 +26,8 @@ button.apple { background: #000; color: #fff; }
 <div id="already" class="hidden">
   <div class="msg ok">You already have a stamp card for this café on this phone.</div>
   <p>Open <strong class="walletName">Google Wallet</strong> and show the card at the counter. Stamps go on that card.</p>
+  <p id="alreadyShare" class="muted hidden">Want to share details with this café? Don't get a second card: open your card,
+    tap <strong>Your details and privacy</strong> (it appears after your next stamp) and choose there.</p>
   <button id="another" class="secondary">I deleted or lost it: get a new card</button>
 </div>
 <form id="share" class="hidden" autocomplete="on" onsubmit="return false">
@@ -128,6 +130,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 let premium = false;
 function premiumForm(c) {
   premium = true;
+  $('alreadyShare').classList.remove('hidden');
   for (const el of document.querySelectorAll('.cafeName')) el.textContent = c.name;
   for (let d = 1; d <= 31; d++) $('shDay').add(new Option(String(d), String(d).padStart(2, '0')));
   MONTHS.forEach((m, i) => $('shMonth').add(new Option(m, String(i + 1).padStart(2, '0'))));

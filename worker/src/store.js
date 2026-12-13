@@ -189,6 +189,19 @@ export function D1Store(db) {
     },
 
     /** Adds a stamp only if nobody changed the card since it was read. Returns true if it did. */
+    /**
+     * Undo: takes stamps back off a card if it still holds the count staff saw. The interval guard is
+     * released so the right number can be stamped straight away, and the pass's latest visit goes too.
+     */
+    unstampIf: async (card, newCount, releaseAt, visitSince) => {
+      const [res] = await db.batch([
+        db.prepare('UPDATE cards SET count = ?, last_stamp_at = ? WHERE card_id = ? AND count = ? AND redeemed = 0')
+          .bind(newCount, releaseAt, card.cardId, card.count),
+        db.prepare(`DELETE FROM visits WHERE id = (SELECT max(id) FROM visits WHERE pass_id = ? AND at >= ?)
+                    AND (SELECT count FROM cards WHERE card_id = ?) = ?`).bind(card.passId, visitSince, card.cardId, newCount),
+      ]);
+      return res.meta.changes === 1;
+    },
     stampIf: async (card, newCount, now, visit = null) => {
       const upd = db.prepare('UPDATE cards SET count = ?, last_stamp_at = ? WHERE card_id = ? AND count = ? AND redeemed = 0')
         .bind(newCount, now, card.cardId, card.count);

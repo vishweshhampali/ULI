@@ -683,6 +683,7 @@ describe('GoogleWalletProvider', () => {
       secondaryLoyaltyPoints: { label: 'Reward', balance: { string: 'Free coffee' } },
       heroImage: { sourceUri: { uri: 'https://p/assets/grid/3-2.png' }, contentDescription: { defaultValue: { language: 'en', value: '2 of 3 stamps' } } },
       textModulesData: [],
+      linksModuleData: { uris: [] },
     });
     // A full card says so on the pass.
     await w.updateCount({ ...card, count: 3 }, cafe);

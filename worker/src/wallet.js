@@ -105,9 +105,10 @@ export function GoogleWalletProvider(config) {
     ? ` You can save a reward for later: it lasts ${cafe.saveDays} days${cafe.saveMax > 1 ? `, and you can keep up to ${cafe.saveMax}` : ''}.`
     : '');
   // Premium: the customer's own page ("Your details and privacy"), on the back of the pass.
-  const links = (card) => (card.meUrl
+  // An empty list on updates removes the link once it no longer applies (the café left Premium, details deleted).
+  const links = (card, update = true) => (card.meUrl
     ? { uris: [{ id: 'me', uri: card.meUrl, description: 'Your details and privacy' }] }
-    : undefined);
+    : update ? { uris: [] } : undefined);
   const barcode = (card) => ({ type: 'QR_CODE', value: card.cardId, alternateText: formatShortCode(card.cardId) });
   // Stamp-grid picture for this count (scripts/grid.mjs, served by GitHub Pages).
   const grid = (card, cafe) => {
@@ -146,7 +147,7 @@ export function GoogleWalletProvider(config) {
         secondaryLoyaltyPoints: reward(cafe),
         heroImage: grid(card, cafe),
         barcode: barcode(card),
-        linksModuleData: links(card),
+        linksModuleData: links(card, false),
       }), 'createPass');
       const jwt = await signJwt({
         iss: account().client_email,

@@ -114,6 +114,7 @@ export async function handleRequest(body, deps) {
   switch (body.action) {
     case 'join': return join(body, d);
     case 'stamp': return stamp(body, d);
+    case 'unstamp': return unstamp(body, d);
     case 'redeem': return redeem(body, d);
     case 'cardinfo': return cardInfo(body, d);
     case 'savereward': return saveReward(body, d);
@@ -371,6 +372,36 @@ async function stamp(body, deps) {
       return { ok: true, card: cardView(updated, cafe), added, reward, ...passInfo(saved, cafe), walletSynced: synced };
     }
     return { ok: false, error: 'in_progress' };
+  });
+}
+
+export const UNDO_MS = 10 * 60 * 1000;
+
+/** Staff stamped by mistake (wrong card, wrong number): take the stamps back, within 10 minutes of the last stamp. */
+async function unstamp(body, deps) {
+  const { cafe, error: closed } = await tillCafe(body, deps);
+  if (closed) return closed;
+  const parsed = parseCardInput(body.card);
+  if (!parsed) return { ok: false, error: 'bad_code' };
+  const n = body.stamps === undefined ? 1 : body.stamps;
+  if (!Number.isInteger(n) || n < 1 || n > MAX_STAMPS_AT_ONCE) return { ok: false, error: 'bad_stamps' };
+  return once(body, cafe, deps, async () => {
+    const found = await findCard(parsed, cafe, deps);
+    if (found.error) return { ok: false, error: found.error };
+    const card = found.card;
+    if (!card) return { ok: false, error: 'not_found' };
+    if (card.cafeId !== cafe.id) return { ok: false, error: 'wrong_cafe' };
+    if (card.redeemed) return { ok: false, error: 'redeemed' };
+    const now = deps.now();
+    if (card.count < n) return { ok: false, error: 'nothing_to_undo' };
+    if (!card.lastStampAt || now - card.lastStampAt > UNDO_MS) return { ok: false, error: 'undo_too_late' };
+    const count = card.count - n;
+    const release = now - deps.config.minStampIntervalMs - 1;
+    if (!(await deps.store.unstampIf(card, count, release, now - UNDO_MS))) return { ok: false, error: 'in_progress' };
+    const updated = { ...card, count, lastStampAt: release };
+    const shown = await forWallet({ ...updated, saved: found.saved }, cafe, found, deps);
+    const synced = await walletCall(deps, 'updateCount', () => walletOf(card, deps).updateCount(shown, branded(cafe, deps)));
+    return { ok: true, card: cardView(updated, cafe), removed: n, walletSynced: synced };
   });
 }
 

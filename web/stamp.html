@@ -67,6 +67,7 @@
   <p id="speed" class="muted hidden" style="text-align:center;font-size:.8rem"></p>
   <button id="retry" class="big hidden">Try again</button>
   <p id="retryNote" class="muted hidden">Safe to tap: the same request is sent again, so the card is never stamped twice.</p>
+  <button id="undo" class="secondary hidden" type="button">Undo: take this stamp back</button>
   <button id="doRedeem" class="big hidden">Give reward now</button>
   <button id="doSave" class="secondary hidden">Save for later</button>
   <button id="next" class="secondary">Next customer</button>
@@ -115,6 +116,8 @@ const ERRORS = {
   ambiguous: 'That code matches more than one card. Please scan the QR instead.',
   bad_code: "That doesn't look like a card code.",
   not_full: 'The card is not full yet.',
+  undo_too_late: 'Stamps can only be taken back within 10 minutes.',
+  nothing_to_undo: 'There are no stamps to take back on this card.',
   network: 'Not confirmed: no answer from the server.',
   server_error: 'Not confirmed: the server had a problem.',
   in_progress: 'Not confirmed yet: the server is still working on it.',
@@ -276,6 +279,7 @@ const OK_TEXT = {
   redeem: () => 'Reward given. A new card has started.',
   savereward: () => 'Reward saved. A new card has started.',
   usereward: () => 'Saved reward used.',
+  unstamp: (res) => `${plural(res.removed, 'stamp')} taken back. Stamp again with the right number.`,
 };
 
 // The big "card complete" message: give the reward now (it was part of this order), or offer it.
@@ -309,7 +313,18 @@ async function run(body) {
   pending = body;
   const res = await send(body);
   showResult(res, OK_TEXT[body.action](res));
+  // A plain stamp (no reward involved) can be taken back for a few minutes: wrong card or wrong number.
+  lastStamp = body.action === 'stamp' && res.ok && !res.rewardGiven && !res.rewardSaved ? { card: body.card, n: res.added || 1 } : null;
+  $('undo').textContent = lastStamp && lastStamp.n > 1 ? `Undo: take these ${lastStamp.n} stamps back` : 'Undo: take this stamp back';
+  $('undo').classList.toggle('hidden', !lastStamp);
 }
+let lastStamp = null;
+$('undo').addEventListener('click', async () => {
+  if (!lastStamp) return;
+  $('undo').disabled = true;
+  await run({ action: 'unstamp', cafe: staff.cafe, ...auth(), card: lastStamp.card, stamps: lastStamp.n, req: newReq() });
+  $('undo').disabled = false;
+});
 
 function stampBody(reward) {
   const body = { action: 'stamp', cafe: staff.cafe, ...auth(), card: current, req: newReq() };

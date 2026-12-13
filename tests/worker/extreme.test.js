@@ -1,7 +1,7 @@
 // Extreme and hostile inputs, races and boundaries. Each test states the behaviour we want.
 import { describe, it, expect, beforeEach } from 'vitest';
 import worker, { makeDeps } from '../../worker/src/index.js';
-import { handleRequest, processMessages, TRIAL_MS } from '../../worker/src/core.js';
+import { handleRequest, processMessages, TRIAL_MS, meUrlOf } from '../../worker/src/core.js';
 import { fakeD1 } from './d1.js';
 
 const OWNER = 'owner@example.com';
@@ -216,3 +216,125 @@ describe('boundaries', () => {
     expect((await c.owner({ action: 'sendmessage', header: 'Hi', body: 'Offer' })).error).toBe('no_recipients');
   });
 });
+
+describe('people at the till and at the poster', () => {
+  let s;
+  beforeEach(() => { s = setup(); });
+  const undo = (c, card, stamps) => s.call({ action: 'unstamp', cafe: c.id, session: c.session, card, stamps, req: s.req() });
+  const count = (card) => s.rows(`SELECT count FROM cards WHERE card_id = '${card}'`)[0].count;
+
+  it('pressed 3 instead of 1: undo, then stamp the right number straight away', async () => {
+    const c = await s.cafe({ target: 9 });
+    const { card_id: card } = await c.join();
+    expect((await c.stamp(card, 3)).ok).toBe(true);
+    const u = await undo(c, card, 3);
+    expect(u).toMatchObject({ ok: true, removed: 3, card: { count: 0 } });
+    expect((await c.stamp(card, 1)).ok).toBe(true); // not blocked as "too soon"
+    expect(count(card)).toBe(1);
+    expect(s.wallet.calls.filter(([n]) => n === 'updateCount').at(-2)[1].count).toBe(0); // the pass showed the undo
+  });
+
+  it('undo is only for the last 10 minutes, never below zero, never on another café\'s card', async () => {
+    const c = await s.cafe({ target: 9 });
+    const { card_id: card } = await c.join();
+    expect((await undo(c, card, 1)).error).toBe('nothing_to_undo');
+    await c.stamp(card, 2);
+    expect((await undo(c, card, 3)).error).toBe('nothing_to_undo');
+    s.clock.t += 11 * 60 * 1000;
+    expect((await undo(c, card, 1)).error).toBe('undo_too_late');
+    const other = await s.call({ action: 'signup', session: c.session, name: 'Other', target: 3 });
+    expect((await s.call({ action: 'unstamp', cafe: other.cafe.id, session: c.session, card, req: s.req() })).error).toBe('wrong_cafe');
+    expect(count(card)).toBe(2);
+  });
+
+  it('undo after the reward was given is refused (the old card is finished)', async () => {
+    const c = await s.cafe({ target: 2 });
+    const { card_id: card } = await c.join();
+    await c.stamp(card, 2);
+    await s.call({ action: 'redeem', cafe: c.id, session: c.session, card, req: s.req() });
+    expect((await undo(c, card, 1)).error).toBe('redeemed');
+  });
+
+  it('Premium: undoing a stamp also removes that visit', async () => {
+    const c = await s.cafe({ premium: true, target: 9 });
+    const { card_id: card } = await c.join({ visits: true });
+    await c.stamp(card, 1);
+    expect(s.rows('SELECT count(*) n FROM visits')[0].n).toBe(1);
+    await undo(c, card, 1);
+    expect(s.rows('SELECT count(*) n FROM visits')[0].n).toBe(0);
+  });
+
+  it('a Basic café moves to Premium: existing customers get the details link at their next stamp and can opt in', async () => {
+    const c = await s.cafe({ target: 9 });
+    const { card_id: card, pass_id: pass } = await c.join();
+    await c.stamp(card, 1);
+    expect(s.wallet.calls.at(-1)[1].meUrl).toBeUndefined();
+    await c.owner({ action: 'setplan', plan: 'premium' });
+    s.clock.t += 120000;
+    await c.stamp(card, 1);
+    const meUrl = s.wallet.calls.at(-1)[1].meUrl;
+    expect(meUrl).toContain(`#p=${pass}&t=`);
+    const t = new URL(meUrl).hash.match(/t=([0-9a-f]+)/)[1];
+    expect((await s.call({ action: 'mydata', pass, t })).customer).toBeNull();
+    expect((await s.call({ action: 'updatemydata', pass, t, consent: { visits: true, name: 'Jo' } })).ok).toBe(true);
+    s.clock.t += 120000;
+    await c.stamp(card, 1);
+    expect(s.rows('SELECT count(*) n FROM visits')[0].n).toBe(1);
+  });
+
+  it('Premium back to Basic: no new sharing, customers can still remove, data goes after 30 days, link leaves the pass', async () => {
+    const c = await s.cafe({ premium: true, target: 9 });
+    const { card_id: card, pass_id: pass } = await c.join({ visits: true, name: 'Jo' });
+    const t = new URL(await meUrlOf(pass, s.deps)).hash.match(/t=([0-9a-f]+)/)[1];
+    await c.owner({ action: 'setplan', plan: 'basic' });
+    expect((await s.call({ action: 'updatemydata', pass, t, consent: { visits: true, name: 'Jo', marketing: true, email: 'jo@x.co' } })).error).toBe('premium_only');
+    expect((await s.call({ action: 'updatemydata', pass, t, consent: { visits: true } })).ok).toBe(true); // removing the name is fine
+    await c.stamp(card, 1);
+    expect(s.rows('SELECT count(*) n FROM visits')[0].n).toBe(0); // no visits recorded on Basic
+    expect(s.wallet.calls.at(-1)[1].meUrl).toBeTruthy(); // still there while details are kept
+    s.clock.t += 31 * DAY;
+    await s.deps.store.cleanup(s.clock.t);
+    expect(s.rows('SELECT count(*) n FROM customers')[0].n).toBe(0);
+    const session = await s.login();
+    await s.call({ action: 'adminsetplan', session: await s.login('admin@example.com'), cafe: c.id, extend: 'month' });
+    await s.call({ action: 'stamp', cafe: c.id, session, card, req: s.req() });
+    expect(s.wallet.calls.at(-1)[1].meUrl).toBeUndefined(); // the link leaves the pass
+  });
+
+  it('a customer joins twice by accident: two separate cards, each stamps on its own', async () => {
+    const c = await s.cafe({ target: 9 });
+    const a = await c.join();
+    const b = await c.join();
+    expect(a.pass_id).not.toBe(b.pass_id);
+    expect((await c.stamp(a.card_id)).ok).toBe(true);
+    expect((await c.stamp(b.card_id)).ok).toBe(true);
+  });
+
+  it('a screenshot of an old card after the reward is refused; the current card works', async () => {
+    const c = await s.cafe({ target: 2 });
+    const { card_id: old } = await c.join();
+    await c.stamp(old, 2);
+    await s.call({ action: 'redeem', cafe: c.id, session: c.session, card: old, req: s.req() });
+    expect((await c.stamp(old)).error).toBe('redeemed');
+    const fresh = s.rows('SELECT card_id FROM cards WHERE redeemed = 0')[0].card_id;
+    expect((await c.stamp(fresh)).ok).toBe(true);
+  });
+
+  it('typed short code with lookalike letters (O for 0, I/L for 1, lower case, spaces) still finds the card', async () => {
+    const c = await s.cafe({ target: 9 });
+    const { card_id: card } = await c.join();
+    const short = card.slice(0, 8);
+    const typed = ` ${short.slice(0, 4).toLowerCase()} - ${short.slice(4)} `.replace(/0/g, 'o').replace(/1/g, 'l');
+    expect((await s.call({ action: 'cardinfo', cafe: c.id, session: c.session, card: typed })).ok).toBe(true);
+  });
+
+  it('the trial ends between a scan and the stamp: the till is told clearly, nothing half-done', async () => {
+    const c = await s.cafe({ target: 9 });
+    const { card_id: card } = await c.join();
+    s.clock.t += TRIAL_MS;
+    const session = await s.login();
+    expect((await s.call({ action: 'stamp', cafe: c.id, session, card, req: s.req() })).error).toBe('subscription_needed');
+    expect(count(card)).toBe(0);
+  });
+});
+

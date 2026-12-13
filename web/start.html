@@ -632,6 +632,11 @@ function openDesign() {
 $('saveDesign').addEventListener('click', async (e) => {
   const err = checkBasics(designDraft);
   if (err) { say(ERRORS[err]); return; }
+  // Raising the number of stamps: customers whose card is already complete would suddenly need more.
+  const fullNow = (cardsRes?.cards || []).filter((k) => !k.redeemed && k.count >= current.target).length;
+  if (designDraft.target > current.target && fullNow
+    && !confirm(`${fullNow === 1 ? '1 customer has' : `${fullNow} customers have`} a complete card waiting for the reward. `
+      + `With ${designDraft.target} stamps they'd need more stamps first. Give or save those rewards before changing this. Change it anyway?`)) return;
   e.target.disabled = true;
   const res = await api({ action: 'updatecafe', cafe: current.id, ...cafeBody(designDraft) });
   e.target.disabled = false;
