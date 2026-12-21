@@ -308,4 +308,4 @@ Cloudflare Workers + D1 for the live backend.
 - **Café leaves Premium:** Google passes get an empty `linksModuleData` on update, so the link goes once details no longer apply.
 - **Raising the stamp target:** the dashboard warns when customers already have complete cards.
 - **Grace days (owner's decision):** for 7 days after the trial or payment ends (`access` = 'grace'), existing cards can still be stamped, undone, redeemed and saved, but no new cards are made and Premium is off. The dashboard, stamp page and admin page show the end date. After that, it's 'expired' as before.
-
+- **2026-12-21 (owner's decision):** the old Singapore database (`stamp-card`, 71998a17…) was deleted. It had been unused since the move to `comeagain-eu`.
