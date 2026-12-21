@@ -17,6 +17,10 @@ ISSUER_ID = "3388000000023237736"
 PAGES_BASE = "https://comeagain.vishweshhampali.workers.dev"   # where the pages and pass pictures are served
 TIMING = "1"   # step timings (names and ms only) to the live log and a Server-Timing header; "0" turns off
 GOOGLE_CLIENT_ID = "668862993776-e2ppkh4b0co3bba5d2t41kbdvunv5dse.apps.googleusercontent.com"   # OAuth client ID for café sign-in (set after creating it)
+# Apple Wallet (iPhone cards). Public: every pass shows these. The keys are Worker secrets (docs/apple-wallet-setup.md).
+APPLE_PASS_TYPE_ID = "pass.ULI.stamps.com"
+APPLE_TEAM_ID = "Q7MQ4877R7"
+APPLE_APNS_KEY_ID = "3787UH3S93"
 
 # The web pages. Files are served directly; only these paths run the Worker code.
 # html_handling "none" keeps addresses like /start.html exactly as they are (Google sign-in needs that).
