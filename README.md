@@ -3,8 +3,8 @@
 An open-source, privacy-first digital stamp card for cafés. Customers add a card to Google Wallet
 by scanning a QR code on the counter. Staff stamp it by scanning the card with the café's phone.
 
-- **No customer app and no customer account.** The card lives in Google Wallet. Apple Wallet for
-  iPhones is built but switched off until Apple keys are set (`docs/apple-wallet-setup.md`).
+- **No customer app and no customer account.** The card lives in Apple Wallet (iPhone) or Google Wallet
+  (Android); the join page picks the right one. Apple setup: `docs/apple-wallet-setup.md`.
 - **Basic plan (£20 a month): no personal data about customers.** A card is a random ID, a count and a pass ID.
   There are no names, emails, phone numbers, IP addresses, device IDs, visit logs, push or marketing
   messages, analytics or tracking. The one exception is iPhone passes: Apple Wallet needs a device ID

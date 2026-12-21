@@ -143,7 +143,7 @@ function drawPoster(ctx, box, info) {
       richText(ctx, words('Scan with your phone camera', true), cx, top, textW, smallSize, '#111', 1);
       richText(ctx, words(cafe.premium ? 'No app. No sign-up needed.' : 'No app. No sign-up. Nothing personal asked.'), cx, top + smallSize * 1.25, textW, smallSize, '#333', 1);
     } else if (part === 'pill') {
-      const label = 'Add to Google Wallet';
+      const label = 'Add to Apple or Google Wallet';
       ctx.font = `600 ${pillSize}px ${FONT}`;
       const pw = ctx.measureText(label).width + pillSize * 2, ph = pillSize * 2;
       ctx.fillStyle = color;

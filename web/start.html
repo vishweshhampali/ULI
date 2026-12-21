@@ -56,7 +56,7 @@
     <p class="step-label">Step 2 of 4</p>
     <h1>Your card</h1>
     <div class="look"></div>
-    <p class="hint">How it looks in your customers' Google Wallet:</p>
+    <p class="hint">How it looks in your customers' wallet:</p>
     <div class="preview"></div>
     <button id="create" type="button">Create my stamp card</button>
     <button id="backTo1" type="button" class="secondary">Back</button>
@@ -65,19 +65,19 @@
   <div id="step3" class="hidden">
     <p class="step-label">Step 3 of 4</p>
     <h1>Try it yourself</h1>
-    <p>See what your customers see. Scan this with <strong>your own</strong> phone's camera and add the card to Google Wallet.</p>
+    <p>See what your customers see. Scan this with <strong>your own</strong> phone's camera and add the card to your phone's wallet.</p>
     <div id="tryQr" class="qrbox"></div>
     <a id="tryLink" target="_blank"><button type="button" class="secondary">Or open it on this phone</button></a>
     <ol class="mini">
-      <li>Add the card to your Google Wallet.</li>
+      <li>Add the card to your phone's wallet.</li>
       <li>Tap <strong>Stamp a card</strong> below, scan your card and tap <strong>Confirm stamp</strong>.</li>
       <li>Watch the stamp appear on your card within a few seconds.</li>
     </ol>
     <a id="tryStamp" target="_blank"><button type="button" class="secondary">Stamp a card</button></a>
     <details class="onephone"><summary>Only one phone?</summary>
       <ol class="mini">
-        <li>Tap <strong>Or open it on this phone</strong> and add the card to Google Wallet.</li>
-        <li>Open the card in Google Wallet and note the 8-character code under the QR code.</li>
+        <li>Tap <strong>Or open it on this phone</strong> and add the card to your phone's wallet.</li>
+        <li>Open the card in your wallet and note the 8-character code under the QR code.</li>
         <li>Tap <strong>Stamp a card</strong>, type the code under <strong>Or type the code under the QR</strong>, and tap <strong>Confirm stamp</strong>.</li>
       </ol>
     </details>
@@ -292,7 +292,7 @@ const ERRORS = {
   too_many_cafes: 'You already have the most cafés one account can add.',
   busy: 'Lots of sign-ups right now. Please try again in a while.',
   not_yours: 'That café belongs to another account.',
-  wallet_error: 'Google Wallet did not answer. Please try again in a minute.',
+  wallet_error: 'The wallet service did not answer. Please try again in a minute.',
   network: 'No connection. Please try again.',
   not_found: 'No card with that code is collecting stamps at this café.',
   bad_code: "That doesn't look like a card code (8 characters, like ABCD-EFGH).",
@@ -648,7 +648,7 @@ $('saveDesign').addEventListener('click', async (e) => {
   $('cafePick').querySelector(`option[value="${current.id}"]`).textContent = current.name;
   renderPass(document.querySelector('.dashPreview'), current);
   openDesign();
-  say(res.walletSynced === false ? 'Saved. Google Wallet will show it after the next stamp.' : 'Saved. Cards update within a few minutes.', true);
+  say(res.walletSynced === false ? 'Saved. Cards will show it after their next stamp.' : 'Saved. Cards update within a few minutes.', true);
 });
 
 $('closeForm').addEventListener('submit', async (e) => {
