@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Comeagain: stamp cards for your café</title>
+<title>Comeagain: stamp cards for your business</title>
 <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <style>
@@ -33,11 +33,11 @@
 <!-- ============ sign in ============ -->
 <section id="signin" class="hidden">
   <h1>Sign in to Comeagain</h1>
-  <p>New here? Set up your café's stamp card in about two minutes. Been here before? Sign in to get to your dashboard.</p>
+  <p>New here? Set up your business's stamp card in about two minutes. Been here before? Sign in to get to your dashboard.</p>
   <p class="hint">No app for you or your customers, and your customers never sign up. You stay signed in on this device for 30 days.</p>
   <a id="signinLink"><button class="big">Sign in with Google</button></a>
-  <p class="hint">We only learn your email address, so you can sign in again to manage your café.
-    By signing in you agree to the <a href="terms.html">terms for cafés</a>. <a href="privacy.html">Privacy</a></p>
+  <p class="hint">We only learn your email address, so you can sign in again to manage your business.
+    By signing in you agree to the <a href="terms.html">terms for businesses</a>. <a href="privacy.html">Privacy</a></p>
 </section>
 
 <!-- ============ set-up wizard ============ -->
@@ -46,7 +46,7 @@
 
   <div id="step1" class="hidden">
     <p class="step-label">Step 1 of 4</p>
-    <h1>Your café</h1>
+    <h1>Your business</h1>
     <div class="basics"></div>
     <button id="toStep2" type="button">Next: your card</button>
     <button id="cancelSetup" type="button" class="secondary hidden">Cancel</button>
@@ -98,7 +98,7 @@
 
 <!-- ============ dashboard ============ -->
 <section id="dash" class="hidden">
-  <select id="cafePick" class="hidden" aria-label="Café"></select>
+  <select id="cafePick" class="hidden" aria-label="Business"></select>
   <h1 id="dashName"></h1>
   <div id="expired" class="msg bad hidden"><span id="expiredText"></span> <a href="#" id="toPlan">See your plan</a></div>
   <a id="stampLink"><button type="button" class="big">Stamp a card</button></a>
@@ -126,7 +126,7 @@
       <div><b id="tSaved">–</b>rewards saved</div>
     </div>
     <div class="dashPreview"></div>
-    <button id="addCafe" type="button" class="secondary">Add another café</button>
+    <button id="addCafe" type="button" class="secondary">Add another business</button>
     <div class="panel">
       <h2>Lost a phone?</h2>
       <p class="hint">Signs this account out on every phone and computer, this one too. Then sign in again on the phones you still use.</p>
@@ -144,13 +144,13 @@
     <p class="hint">Every customer's card updates within a few minutes.</p>
 
     <div class="panel danger">
-      <h2>Close this café</h2>
-      <p class="hint">Deletes the café and all its cards for good. Cards already in customers' wallets stop working.
+      <h2>Close this business</h2>
+      <p class="hint">Deletes the business and all its cards for good. Cards already in customers' wallets stop working.
         This can't be undone.</p>
       <form id="closeForm">
-        <label class="field">Type the café name to confirm
+        <label class="field">Type the business name to confirm
           <input id="closeName" autocomplete="off"></label>
-        <button type="submit" class="secondary">Close café and delete its data</button>
+        <button type="submit" class="secondary">Close business and delete its data</button>
       </form>
     </div>
   </div>
@@ -197,12 +197,12 @@
     <div class="panel">
       <h2>Paying</h2>
       <p class="hint" id="payText">Card payments are being set up. Before your trial ends we'll email you how to pay, to the Google account you sign in with.
-        Prices are per café, month by month, with no contract.</p>
+        Prices are per business, month by month, with no contract.</p>
     </div>
   </div>
 
   <div data-panel="insights" class="hidden">
-    <p class="hint">Only customers who chose to share are counted here. Basic cafés see none of this.</p>
+    <p class="hint">Only customers who chose to share are counted here. Basic businesses see none of this.</p>
     <div class="totals">
       <div><b id="iOpted">–</b>customers sharing</div>
       <div><b id="iRegulars">–</b>regulars (4+ visits in 30 days)</div>
@@ -220,7 +220,7 @@
         At most 2 a week. <span id="recipients"></span></p>
       <form id="messageForm">
         <label class="field">Title <input id="mHeader" maxlength="40" placeholder="Double stamps Friday" required></label>
-        <label class="field">Message <textarea id="mBody" maxlength="200" rows="3" placeholder="Every coffee gets two stamps this Friday." required></textarea></label>
+        <label class="field">Message <textarea id="mBody" maxlength="200" rows="3" placeholder="Double stamps all day this Friday." required></textarea></label>
         <button type="submit">Send to customers' cards</button>
       </form>
       <ul id="sentList" class="hint"></ul>
@@ -237,10 +237,10 @@
 
 <!-- ============ reusable pieces ============ -->
 <template id="basicsTpl">
-  <label class="field">Café name <span class="hint">(shown on the card)</span>
-    <input name="name" maxlength="60" placeholder="Corner Café" autocomplete="organization"></label>
+  <label class="field">Business name <span class="hint">(shown on the card)</span>
+    <input name="name" maxlength="60" placeholder="e.g. Corner Café, Fade &amp; Co Barbers" autocomplete="organization"></label>
   <label class="field">The reward
-    <input name="reward" maxlength="40" placeholder="Free coffee"></label>
+    <input name="reward" maxlength="40" placeholder="e.g. Free coffee, Half-price cut"></label>
   <span class="field-title">Stamps for the reward</span>
   <div class="chips stampChips"></div>
 </template>
@@ -277,27 +277,27 @@ const $ = (id) => document.getElementById(id);
 const here = new URL('.', location.href).href;
 const ERRORS = {
   signin: 'Your sign-in has expired. Please sign in again.',
-  subscription_needed: "Your free trial has ended, so this café isn't taking new cards or stamps. See the Plan tab.",
+  subscription_needed: "Your free trial has ended, so this business isn't taking new cards or stamps. See the Plan tab.",
   trial_over: 'Your trial has ended. To change plan, reply to our payment email.',
   premium_only: 'This is part of Premium.',
   bad_message: 'Please write a title (2 to 40 characters) and a message (2 to 200 characters).',
   message_limit: 'You have sent 2 messages this week. You can send more next week.',
   no_recipients: 'No customers have asked for offers yet.',
   not_admin: 'Only the operator can do that.',
-  bad_name: 'Please enter a café name of 2 to 60 characters.',
-  bad_reward: 'Please describe the reward in 2 to 40 characters, like "Free coffee".',
+  bad_name: 'Please enter a business name of 2 to 60 characters.',
+  bad_reward: 'Please describe the reward in 2 to 40 characters, like "Free coffee" or "Half-price cut".',
   bad_target: 'Stamps for a reward must be between 1 and 20.',
   bad_color: 'Please pick a colour.',
   bad_logo: 'That image could not be used. Try a PNG or JPEG.',
-  too_many_cafes: 'You already have the most cafés one account can add.',
+  too_many_cafes: 'You already have the most businesses one account can add.',
   busy: 'Lots of sign-ups right now. Please try again in a while.',
-  not_yours: 'That café belongs to another account.',
+  not_yours: 'That business belongs to another account.',
   wallet_error: 'The wallet service did not answer. Please try again in a minute.',
   network: 'No connection. Please try again.',
-  not_found: 'No card with that code is collecting stamps at this café.',
+  not_found: 'No card with that code is collecting stamps at this business.',
   bad_code: "That doesn't look like a card code (8 characters, like ABCD-EFGH).",
   ambiguous: 'That code matches more than one card. Ask the customer for the full code from a QR scan.',
-  confirm_name: 'The name you typed does not match the café name.',
+  confirm_name: 'The name you typed does not match the business name.',
 };
 const rand = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
@@ -321,7 +321,7 @@ if (location.hash) history.replaceState(null, '', location.pathname);
 const session = () => ({ session: localStorage.getItem(SESSION_KEY) });
 
 // The admin page (admin.html) signs in through this page, because Google returns only to /start.html.
-// Its session is kept apart from the café owner's, under its own key, and this page never shows admin things.
+// Its session is kept apart from the business owner's, under its own key, and this page never shows admin things.
 const forAdmin = freshIdToken && sessionStorage.getItem('oauthFor') === 'admin';
 sessionStorage.removeItem('oauthFor');
 
@@ -353,7 +353,7 @@ async function api(body) {
   return res;
 }
 
-// ---------- the café form (used by set-up and Card design) ----------
+// ---------- the business form (used by set-up and Card design) ----------
 // draft = {name, reward, target, color, logoUrl, logo}  (logo = new base64 image, only when changed)
 
 function bindBasics(root, draft, changed) {
@@ -613,7 +613,7 @@ function showCafe(id) {
   $('expired').classList.toggle('hidden', current.access !== 'expired' && current.access !== 'grace');
   $('expiredText').textContent = current.access === 'grace'
     ? `Your ${current.paidUntil ? 'payment' : 'free trial'} has ended. No new cards are being made, but customers' cards can still be stamped until ${day(current.graceUntil)}. Pay before then to keep going.`
-    : 'Your free trial has ended, so this café isn\'t taking new cards or stamps. Your cards and data are kept.';
+    : 'Your free trial has ended, so this business isn\'t taking new cards or stamps. Your cards and data are kept.';
   $('insightsTab').classList.toggle('hidden', !current.premium);
   tab('overview');
   loadCards();
@@ -654,7 +654,7 @@ $('saveDesign').addEventListener('click', async (e) => {
 $('closeForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   if ($('closeName').value.trim().toLowerCase() !== current.name.toLowerCase()) {
-    say(`Type the café name exactly as shown: ${current.name}`);
+    say(`Type the business name exactly as shown: ${current.name}`);
     return;
   }
   if (!confirm(`Close ${current.name} and delete all its cards? This can't be undone.`)) return;
@@ -662,7 +662,7 @@ $('closeForm').addEventListener('submit', async (e) => {
   if (!res.ok) { if (res.error !== 'signin') say(ERRORS[res.error] || 'Something went wrong.'); return; }
   current = null;
   await load();
-  say('The café is closed and its data is deleted.', true);
+  say('The business is closed and its data is deleted.', true);
 });
 
 $('download').addEventListener('click', () => {

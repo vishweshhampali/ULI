@@ -1,5 +1,5 @@
 // The counter poster (or four table cards) as an A4 PDF, made in the browser.
-// The page is drawn on a canvas at 200 dpi (any script in the café name works, using the phone's own
+// The page is drawn on a canvas at 200 dpi (any script in the business name works, using the phone's own
 // fonts) and stored in the PDF as one lossless image. No library and nothing sent anywhere.
 import qrcode from './vendor/qrcode.mjs';
 import { inkFor, DEFAULT_COLOR } from './brand.js';
@@ -70,7 +70,7 @@ function drawPoster(ctx, box, info) {
   const cx = x + w / 2;
   const pad = 10 * MM * u;
 
-  // Border in the café colour.
+  // Border in the business colour.
   ctx.lineWidth = 4 * MM * u;
   ctx.strokeStyle = color;
   roundRect(ctx, x + ctx.lineWidth / 2, y + ctx.lineWidth / 2, w - ctx.lineWidth, h - ctx.lineWidth, 12 * MM * u);
@@ -156,7 +156,7 @@ function drawPoster(ctx, box, info) {
       ctx.textAlign = 'start';
     } else if (part === 'powered') {
       ctx.font = `700 ${smallSize * 0.8}px ${FONT}`;
-      // Small and grey: the café's poster, with a quiet credit at the bottom.
+      // Small and grey: the business's poster, with a quiet credit at the bottom.
       const pre = 'Powered by ', label = 'Comeagain', icon = smallSize * 0.8, gap = smallSize * 0.25;
       ctx.font = `400 ${smallSize * 0.7}px ${FONT}`;
       const pw = ctx.measureText(pre).width;

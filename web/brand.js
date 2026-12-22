@@ -1,4 +1,4 @@
-// Café branding on the pages: the pass preview and theme colours. No network calls here.
+// Business branding on the pages: the pass preview and theme colours. No network calls here.
 import qrcode from './vendor/qrcode.mjs';
 
 export const DEFAULT_COLOR = '#5b3a29';
@@ -14,7 +14,7 @@ export function inkFor(hex) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.35 ? '#111111' : '#ffffff';
 }
 
-/** Uses the café colour for buttons and accents on this page. */
+/** Uses the business colour for buttons and accents on this page. */
 export function applyTheme(color) {
   const c = color || DEFAULT_COLOR;
   document.documentElement.style.setProperty('--brand', c);
@@ -29,7 +29,7 @@ const el = (tag, cls, text) => {
 };
 
 /**
- * Draws a Google Wallet-style preview of the café's pass into `box`.
+ * Draws a Google Wallet-style preview of the business's pass into `box`.
  * cafe: {name, target, reward, color, logoUrl}; count: stamps to show.
  */
 export function renderPass(box, cafe, count = 3) {
@@ -51,9 +51,9 @@ export function renderPass(box, cafe, count = 3) {
   } else {
     logo.textContent = (cafe.name || '?').trim().charAt(0).toUpperCase();
   }
-  head.append(logo, el('div', 'pass-name', cafe.name || 'Your café'));
+  head.append(logo, el('div', 'pass-name', cafe.name || 'Your business'));
 
-  const title = el('div', 'pass-title', `${cafe.name || 'Your café'} stamp card`);
+  const title = el('div', 'pass-title', `${cafe.name || 'Your business'} stamp card`);
 
   const row = el('div', 'pass-row');
   const stamps = el('div');
@@ -80,8 +80,8 @@ function lightForApple(hex) {
 }
 
 /**
- * Draws an iPhone (Apple Wallet) style preview of the café's pass into `box`, laid out like the real pass:
- * logo and name, stamp count, the stamp strip on the café colour, "N more stamps for", and the QR code.
+ * Draws an iPhone (Apple Wallet) style preview of the business's pass into `box`, laid out like the real pass:
+ * logo and name, stamp count, the stamp strip on the business colour, "N more stamps for", and the QR code.
  */
 export function renderIphonePass(box, cafe, count = 3) {
   const color = cafe.color || DEFAULT_COLOR;
@@ -103,7 +103,7 @@ export function renderIphonePass(box, cafe, count = 3) {
   } else logo.textContent = (cafe.name || '?').trim().charAt(0).toUpperCase();
   const count_ = el('div', 'ipass-count');
   count_.append(el('div', 'ipass-label', 'Stamps'), el('div', 'ipass-big', `${shown} / ${target}`));
-  head.append(logo, el('div', 'ipass-name', cafe.name || 'Your café'), count_);
+  head.append(logo, el('div', 'ipass-name', cafe.name || 'Your business'), count_);
 
   const strip = el('img', 'ipass-strip');
   strip.src = `assets/apple-grid/${light ? 'dark' : 'light'}/${target}-${shown}.png`;

@@ -24,22 +24,22 @@ button.apple { background: #000; color: #fff; }
 <p id="offer" class="offer"></p>
 <p style="text-align:center">Collect stamps in <span class="walletName">Google Wallet</span>. <span id="promise">No app, no sign-up, no name or email.</span></p>
 <div id="already" class="hidden">
-  <div class="msg ok">You already have a stamp card for this café on this phone.</div>
+  <div class="msg ok">You already have a stamp card for this business on this phone.</div>
   <p>Open <strong class="walletName">Google Wallet</strong> and show the card at the counter. Stamps go on that card.</p>
-  <p id="alreadyShare" class="muted hidden">Want to share details with this café? Don't get a second card: open your card,
+  <p id="alreadyShare" class="muted hidden">Want to share details with this business? Don't get a second card: open your card,
     tap <strong>Your details and privacy</strong> (it appears after your next stamp) and choose there.</p>
   <button id="another" class="secondary">I deleted or lost it: get a new card</button>
 </div>
 <form id="share" class="hidden" autocomplete="on" onsubmit="return false">
-  <h2>Help <span class="cafeName">the café</span> get to know you <span class="muted">(optional)</span></h2>
-  <label class="check"><input type="checkbox" id="shVisits"> <span>Let <span class="cafeName">the café</span> see when I visit</span></label>
+  <h2>Help <span class="cafeName">the business</span> get to know you <span class="muted">(optional)</span></h2>
+  <label class="check"><input type="checkbox" id="shVisits"> <span>Let <span class="cafeName">the business</span> see when I visit</span></label>
   <label>First name <input type="text" id="shName" maxlength="40" autocomplete="given-name"></label>
   <label>Birthday, for a birthday treat
     <span class="row"><select id="shDay" aria-label="Day"><option value="">Day</option></select>
     <select id="shMonth" aria-label="Month"><option value="">Month</option></select></span></label>
   <label class="check"><input type="checkbox" id="shOffers"> <span>Send me offers on my card<span id="byEmail"> and by email</span></span></label>
   <label id="emailRow" class="hidden">Email <input type="email" id="shEmail" maxlength="100" autocomplete="email"></label>
-  <p class="fine"><span class="cafeName">The café</span> and Comeagain (who run this card) will see what you share here,
+  <p class="fine"><span class="cafeName">The business</span> and Comeagain (who run this card) will see what you share here,
   to know their regulars and send you offers you asked for. Nothing is shared if you leave it blank.
   You can change or delete it any time from the link on your card. <a href="privacy.html#premium">How we use it</a></p>
 </form>
@@ -73,7 +73,7 @@ function useWallet(w) {
 
 const errors = {
   unknown_cafe: 'This QR code is not set up. Please ask staff.',
-  subscription_needed: "This café isn't taking new cards right now. Please ask staff.",
+  subscription_needed: "This business isn't taking new cards right now. Please ask staff.",
   bad_email: 'Please check your email address, or untick offers.',
   bad_birthday: 'Please pick both a day and a month for your birthday, or leave both empty.',
   bad_name: 'Please use a shorter name (up to 40 letters).',
@@ -81,7 +81,7 @@ const errors = {
   network: 'No connection. Check your internet and try again.',
 };
 
-// Café name, logo, colour and reward. The page still works if this fails.
+// Business name, logo, colour and reward. The page still works if this fails.
 if (cafe) {
   call({ action: 'cafeinfo', cafe }).then((res) => {
     if (!res.ok) { if (res.error === 'unknown_cafe') { btn.disabled = true; show(errors.unknown_cafe); } return; }
@@ -124,7 +124,7 @@ document.getElementById('another').addEventListener('click', () => {
   if (premium) showShare();
 });
 
-// Premium cafés: the customer may share a few details. Everything is optional and off by default.
+// Premium businesses: the customer may share a few details. Everything is optional and off by default.
 const $ = (id) => document.getElementById(id);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 let premium = false;

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Comeagain: the stamp card in your customers' phone wallet</title>
-<meta name="description" content="A digital stamp card for cafés in Apple Wallet and Google Wallet. Set up in two minutes. Works with any till. No app, and your customers never sign up.">
+<meta name="description" content="A digital loyalty stamp card for local businesses in Apple Wallet and Google Wallet. Set up in two minutes. Works with any till. No app, and your customers never sign up.">
 <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <style>
@@ -15,29 +15,53 @@
   .topbar nav .signin { border: 2px solid var(--black); border-radius: 999px; padding: .3rem .9rem; font-weight: 700; }
   .topbar nav .signin:hover { background: var(--black); color: #fff; }
 
-  /* hero: words left, phone right (stacked on phones) */
-  .hero { display: grid; gap: 2rem; align-items: center; padding: 2rem 0 1rem; }
-  .hero h1 { font-size: clamp(2.2rem, 5.2vw, 3.6rem); line-height: 1.02; letter-spacing: -.04em; margin: 0 0 1rem; }
+  /* Full-width bands break out of the page column. */
+  body { overflow-x: clip; }
+  .bleed { width: 100vw; margin-left: calc(50% - 50vw); }
+
+  /* hero: words on the left over the photo (photo below the words on phones).
+     Stand-in photo: replace with shot 1 of docs/photo-shot-list.md */
+  .hero { position: relative; }
+  .hero .photo { aspect-ratio: 16 / 10; background: url('assets/photos/hero-latte.jpg') 70% center / cover; }
+  .hero .words { padding: 2rem 1.25rem 1.5rem; position: relative; }
+  .hero h1 { font-size: clamp(2.2rem, 5.4vw, 3.9rem); line-height: 1.02; letter-spacing: -.04em; margin: 0 0 1rem; }
   .hero h1 em { font-style: normal; color: var(--red); }
   .lead { font-size: 1.2rem; color: #333; max-width: 30rem; margin: 0 0 1.4rem; }
   .cta { display: flex; gap: .7rem; max-width: 30rem; }
   .cta a { flex: 1; text-decoration: none; }
   .cta button { margin: 0; }
-  .hero .hint { margin: .7rem 0 0; }
+  .hero .hint { margin: .7rem 0 0; color: #444; }
   .chips { display: flex; flex-wrap: wrap; margin: 1.6rem 0 0; padding: 0; font-size: .95rem; font-weight: 600; color: #333; }
   .chips li { list-style: none; }
-  .chips li + li::before { content: "·"; margin: 0 .6rem; color: #aaa; }
-
-  .phone { width: 18.5rem; margin: 0 auto; background: #0b0b0b; border-radius: 2.6rem; padding: .7rem; box-shadow: 0 30px 60px rgba(0,0,0,.25); }
-  .screen { background: #000; border-radius: 2rem; padding: 2.2rem .55rem .9rem; position: relative; overflow: hidden; }
-  .screen::before { content: ""; position: absolute; top: .6rem; left: 50%; width: 5.5rem; height: 1.3rem; margin-left: -2.75rem; background: #0b0b0b; border-radius: 999px; }
-  .screen .ipass { box-shadow: none; }
-  .stack { margin-top: .6rem; }
-  .stack div { height: .9rem; border-radius: .6rem .6rem 0 0; margin-top: -.35rem; }
-
+  .chips li + li::before { content: "·"; margin: 0 .6rem; color: #888; }
   @media (min-width: 52rem) {
-    .hero { grid-template-columns: 1.15fr .85fr; padding: 3.5rem 0 2rem; }
+    .hero { min-height: 36rem; display: flex; align-items: center; }
+    .hero .photo { position: absolute; inset: 0; margin: 0; border-radius: 0; aspect-ratio: auto;
+      background: linear-gradient(90deg, #fff 0%, rgba(255,255,255,.94) 38%, rgba(255,255,255,0) 66%), url('assets/photos/hero-latte.jpg') right center / cover; }
+    .hero .words { padding: 3rem 0; max-width: 68rem; margin: 0 auto; width: 100%; padding-left: 1.25rem; padding-right: 1.25rem; box-sizing: border-box; }
+    .hero .words > * { max-width: 32rem; }
   }
+
+  .types { background: #f7f5f2; padding: 1.2rem 1rem; text-align: center; font-weight: 700; color: #333; }
+  .types small { display: block; font-weight: 500; color: var(--grey); margin-bottom: .3rem; }
+  .types span { display: inline-block; margin: .1rem .8rem; }
+
+  /* photo + words rows */
+  .row { display: grid; gap: 1.6rem; align-items: center; }
+  @media (min-width: 52rem) { .row { grid-template-columns: 1fr 1fr; gap: 3.5rem; } .row.flip .pic { order: 2; } }
+  .pic { border-radius: 1.2rem; aspect-ratio: 3 / 2; background: #ddd center / cover; position: relative; overflow: hidden; }
+  .row h2 { font-size: clamp(1.6rem, 3.2vw, 2.3rem); letter-spacing: -.03em; line-height: 1.08; margin: .2rem 0 .8rem; }
+  .row p { font-size: 1.08rem; color: #444; margin: 0 0 .6rem; }
+  /* our card drawn on the phone screen in the photo (stand-in for shot 2) */
+  .onscreen { position: absolute; left: 36.2%; top: 22.9%; width: 23.2%; height: 57.8%; background: #000; overflow: hidden; padding-top: 4%; box-sizing: border-box; }
+  .onscreen .ipass { width: 22rem; max-width: none; transform-origin: top left; transform: scale(var(--s, .3)); margin-left: 6%; box-shadow: none; }
+
+  .biz { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; }
+  @media (min-width: 52rem) { .biz { grid-template-columns: repeat(4, 1fr); } }
+  .biz figure { margin: 0; }
+  .biz .pic { aspect-ratio: 3 / 4; border-radius: 1rem; }
+  .biz figcaption { font-weight: 700; margin-top: .5rem; }
+  .biz figcaption span { display: block; font-weight: 400; color: var(--grey); }
 
   section { margin: 4.5rem 0; }
   .eyebrow { color: var(--grey); font-weight: 700; font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 .3rem; }
@@ -123,14 +147,15 @@
   <nav>
     <a class="hide-s" href="#how">How it works</a>
     <a class="hide-s" href="#pricing">Pricing</a>
-    <a class="signin" href="start.html">Café owner sign in</a>
+    <a class="signin" href="start.html">Business sign in</a>
   </nav>
 </header>
 
-<div class="hero">
-  <div>
+<div class="hero bleed">
+  <div class="photo" role="img" aria-label="Latte art being poured into a cup"></div>
+  <div class="words">
     <h1>Turn first visits into <em>regulars.</em></h1>
-    <p class="lead">A stamp card that lives in your customers' Apple Wallet or Google Wallet. Set up in two minutes, stamp with any phone.</p>
+    <p class="lead">A stamp card that lives in your customers' Apple Wallet or Google Wallet. For cafés, barbers, bakeries, salons and any shop with regulars.</p>
     <div class="cta">
       <a href="start.html"><button class="big">Start your free month</button></a>
       <a href="#how"><button class="big secondary">How it works</button></a>
@@ -142,15 +167,8 @@
       <li>No phone number</li>
     </ul>
   </div>
-  <div class="phone" aria-label="A Comeagain stamp card in Apple Wallet">
-    <div class="screen">
-      <div id="demo"></div>
-      <div class="stack" aria-hidden="true">
-        <div style="background:#1d4e89"></div><div style="background:#d9d9d9"></div><div style="background:#7a2e4d"></div>
-      </div>
-    </div>
-  </div>
 </div>
+<div class="types bleed"><small>Made for local businesses</small><span>Cafés</span><span>Barbers</span><span>Bakeries</span><span>Salons</span><span>Nail bars</span><span>Dog groomers</span><span>Florists</span></div>
 
 <section id="how">
   <p class="eyebrow">How it works</p>
@@ -159,24 +177,24 @@
     <div class="step">
       <div class="art" aria-hidden="true">
         <div class="mini-form">
-          <label>Café name</label><div class="f">Corner Café</div>
-          <label>Reward</label><div class="f">Free coffee</div>
+          <label>Business name</label><div class="f">Fade &amp; Co Barbers</div>
+          <label>Reward</label><div class="f">Half-price cut</div>
           <label>Colour</label><div class="dots"><i style="background:#b5462f"></i><i style="background:#5b3a29"></i><i style="background:#1e6b52"></i><i style="background:#1d4e89"></i></div>
         </div>
       </div>
       <h3><span class="n">1</span>Make your card</h3>
-      <p>Your café name, the reward, how many stamps, your logo and colour.</p>
+      <p>Your business name, the reward, how many stamps, your logo and colour.</p>
     </div>
     <div class="step">
       <div class="art" aria-hidden="true">
-        <div class="mini-poster"><b>Corner Café</b><span>Collect 9 stamps, get a free coffee</span><div id="posterQr"></div><small>Scan to add to your wallet</small></div>
+        <div class="mini-poster"><b>Rise Bakery</b><span>Collect 8 stamps, get a free loaf</span><div id="posterQr"></div><small>Scan to add to your wallet</small></div>
       </div>
       <h3><span class="n">2</span>Put up the poster</h3>
       <p>Customers scan it with their camera and add the card to their phone's wallet.</p>
     </div>
     <div class="step">
       <div class="art" aria-hidden="true">
-        <div class="mini-phone"><div class="in"><div><div class="ok">✓</div><b>Stamp added</b><span>4 / 9 · 5 to go</span></div></div></div>
+        <div class="mini-phone"><div class="in"><div><div class="ok">✓</div><b>Stamp added</b><span>4 / 6 · 2 to go</span></div></div></div>
       </div>
       <h3><span class="n">3</span>Stamp at the till</h3>
       <p>Scan their card with your phone at the till. The stamps fill up on their phone.</p>
@@ -184,13 +202,36 @@
   </div>
 </section>
 
+<section class="row">
+  <!-- Stand-in photo, our card drawn on its screen. Replace with shot 2 of docs/photo-shot-list.md -->
+  <div class="pic" style="background-image:url('assets/photos/customer-phone.jpg')"><div class="onscreen"><div id="demo"></div></div></div>
+  <div>
+    <p class="eyebrow">For your customers</p>
+    <h2>One scan and the card is in their wallet.</h2>
+    <p>No app, no form, no phone number. They scan your poster, tap Add, and the card is always on their phone, so it never gets lost.</p>
+  </div>
+</section>
+
+<section class="row flip">
+  <!-- Stand-in photo. Replace with shot 3 of docs/photo-shot-list.md (staff scanning a customer's card with a phone) -->
+  <div class="pic" role="img" aria-label="Staff scanning with a phone" style="background-image:url('assets/photos/staff-scan.jpg')"></div>
+  <div>
+    <p class="eyebrow">For your staff</p>
+    <h2>Stamp with any phone. Works with any till.</h2>
+    <p>Staff scan the card with a phone camera. No card reader, no new till, no training.</p>
+    <p>Only your signed-in phones can stamp, and old screenshots stop working after a reward, so cards can't be faked.</p>
+  </div>
+</section>
+
 <section>
-  <p class="eyebrow">Why cafés pick it</p>
-  <h2>Simple for you. Nothing for them to fill in.</h2>
-  <div class="cols">
-    <div class="why"><h3>No queue at the till</h3><p>Customers never type a name, number or email. One scan and they have the card.</p></div>
-    <div class="why"><h3>Any till, any phone</h3><p>Stamp with the phone camera. No card reader, no new till, no app for staff.</p></div>
-    <div class="why"><h3>Can't be faked</h3><p>Only your signed-in phone stamps, and old screenshots stop working after a reward.</p></div>
+  <p class="eyebrow">For your business</p>
+  <h2>Your logo, your colours, your reward.</h2>
+  <!-- Stand-in photos. Replace with shot 5 of docs/photo-shot-list.md -->
+  <div class="biz">
+    <figure><div class="pic" role="img" aria-label="A barber at work" style="background-image:url('assets/photos/biz-barber.jpg')"></div><figcaption>Barber<span>6th cut half price</span></figcaption></figure>
+    <figure><div class="pic" role="img" aria-label="A baker behind the counter" style="background-image:url('assets/photos/biz-bakery.jpg')"></div><figcaption>Bakery<span>Free loaf after 8</span></figcaption></figure>
+    <figure><div class="pic" role="img" aria-label="A dog being groomed" style="background-image:url('assets/photos/biz-groomer.jpg')"></div><figcaption>Dog groomer<span>5th groom free</span></figcaption></figure>
+    <figure><div class="pic" role="img" aria-label="A manicure at a nail bar" style="background-image:url('assets/photos/biz-nails.jpg')"></div><figcaption>Nail bar<span>Free nail art after 6</span></figcaption></figure>
   </div>
 </section>
 
@@ -225,7 +266,7 @@
       <a href="start.html"><button>Start your free month</button></a>
     </div>
   </div>
-  <p class="terms-line"><b>30 days free</b> on either plan, no card details asked. <b>No contract</b>: pay for the months you use. <b>No per-customer fees.</b> <b>Leave any time</b>: download your card list and close your café from the dashboard.</p>
+  <p class="terms-line"><b>30 days free</b> on either plan, no card details asked. <b>No contract</b>: pay for the months you use. <b>No per-customer fees.</b> <b>Leave any time</b>: download your card list and close your business from the dashboard.</p>
 </section>
 
 <section class="faq">
@@ -243,14 +284,14 @@
     <p>On Basic: a random card number, the stamp count and the time of the last stamp. Nothing that says who they are.
       On Premium, also what each customer chose to share (name, email, birthday, visits), which they can change or delete
       any time from a link on their card. <a href="privacy.html">Read the privacy page</a>.</p></details>
-  <details><summary>What do I need at the café?</summary>
+  <details><summary>What do I need in my shop?</summary>
     <p>Any phone with a camera for stamping, and a printer for the poster.</p></details>
   <details><summary>What does it cost?</summary>
-    <p>Basic is £20 a month per café and Premium is £30, paid monthly, with no contract and no fees per customer.
-      Every café starts with 30 days free. If you don't pay after the trial, new cards stop, and a week later stamps pause too; nothing is charged automatically.
+    <p>Basic is £20 a month per business and Premium is £30, paid monthly, with no contract and no fees per customer.
+      Every business starts with 30 days free. If you don't pay after the trial, new cards stop, and a week later stamps pause too; nothing is charged automatically.
       <a href="terms.html">Read the terms</a>.</p></details>
   <details><summary>Can someone stamp their own card?</summary>
-    <p>No. Only a phone signed in with your café's Google account can stamp, and a card can only be scanned once a minute.</p></details>
+    <p>No. Only a phone signed in with your business's Google account can stamp, and a card can only be scanned once a minute.</p></details>
   </div>
 </section>
 
@@ -260,6 +301,7 @@
   <a href="start.html"><button>Start your free month</button></a>
 </section>
 
+<p class="hint" style="margin-top:2rem">Photos: Unsplash (phoebe lynch, Markus Winkler, Claudio Schwarz, delfina pan, Anh Tran, Buddy AN, Giorgio Trovato).</p>
 <footer>
   <span>© Comeagain</span>
   <span><a href="help.html">Help</a> · <a href="#pricing">Pricing</a> · <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="https://github.com/vishweshhampali/ULI">Open source</a> · <a href="admin.html">Admin</a></span>
@@ -267,7 +309,11 @@
 
 <script type="module">
 import { renderIphonePass, sampleQrBox } from './brand.js';
-renderIphonePass(document.getElementById('demo'), { name: 'Corner Café', reward: 'Free coffee', target: 9, color: '#b5462f' }, 6);
+renderIphonePass(document.getElementById('demo'), { name: 'Corner Café', reward: 'Free flat white', target: 9, color: '#b5462f' }, 6);
+// Fit the card to the phone screen in the photo.
+const screen = document.querySelector('.onscreen');
+const fit = () => screen.style.setProperty('--s', (screen.clientWidth * 0.88) / 352);
+fit(); addEventListener('resize', fit);
 document.getElementById('posterQr').append(sampleQrBox());
 </script>
 </body>

@@ -26,7 +26,7 @@ async function mockApi(page, reply, info = () => ({ ok: false, error: 'unknown_a
 }
 
 const INFO = { ok: true, cafe: { id: 'cafe-a', name: 'Bean Bar', target: 8, reward: 'Free coffee', color: '#1e6b52', logoUrl: null } };
-// The stamp page works with the café owner's sign-in (no staff links).
+// The stamp page works with the business owner's sign-in (no staff links).
 async function openStamp(page, session = 'S') {
   await page.addInitScript((s) => localStorage.setItem('comeagainSession', s), session);
   await page.goto('/stamp.html?cafe=cafe-a');
@@ -36,7 +36,7 @@ const card = (count, target = 9) => ({ shortCode: SHORT, count, target, full: co
 test.describe('stamp page', () => {
   test('not signed in on this phone: asks to sign in', async ({ page }) => {
     await page.goto('/stamp.html?cafe=cafe-a');
-    await expect(page.getByText("sign in with the café's Google account first")).toBeVisible();
+    await expect(page.getByText("sign in with the business's Google account first")).toBeVisible();
     await expect(page.locator('#signinGo')).toHaveAttribute('href', 'start.html');
   });
 
@@ -48,11 +48,11 @@ test.describe('stamp page', () => {
     expect(await page.evaluate(() => localStorage.getItem('staff'))).toBeNull();
   });
 
-  test('signed in with several cafés and no café chosen: pick one', async ({ page }) => {
+  test('signed in with several businesses and no business chosen: pick one', async ({ page }) => {
     await mockApi(page, () => ({ ok: true, email: 'o@x', cafes: [{ id: 'cafe-a', name: 'Bean Bar' }, { id: 'cafe-b', name: 'Leaf' }] }));
     await page.addInitScript(() => localStorage.setItem('comeagainSession', 'S'));
     await page.goto('/stamp.html');
-    await expect(page.getByText('Which café are you stamping for?')).toBeVisible();
+    await expect(page.getByText('Which business are you stamping for?')).toBeVisible();
     await page.getByRole('button', { name: 'Leaf' }).click();
     await expect(page).toHaveURL(/stamp\.html\?cafe=cafe-b$/);
     await expect(page.getByPlaceholder('ABCD-EFGH')).toBeVisible();
@@ -245,7 +245,7 @@ test.describe('stamp page', () => {
   });
 
   for (const [error, text] of [
-    ['wrong_cafe', 'This card belongs to a different café.'],
+    ['wrong_cafe', 'This card belongs to a different business.'],
     ['redeemed', 'This card was already redeemed.'],
     ['too_soon', 'stamped less than a minute ago, so no stamp was added'],
     ['unauthorised', 'Your sign-in has ended'],
@@ -312,14 +312,14 @@ test.describe('join page', () => {
     expect(requests.filter((r) => r.action === 'join')).toEqual([{ action: 'join', cafe: 'cafe-a' }]);
   });
 
-  test("shows the café's name, reward and colour", async ({ page }) => {
+  test("shows the business's name, reward and colour", async ({ page }) => {
     await mockApi(page, () => INFO);
     await page.goto('/join.html?c=cafe-a');
     await expect(page.locator('#offer')).toHaveText('Collect 8 stamps, get Free coffee.');
     await expect(page.getByRole('button', { name: 'Add to Google Wallet' })).toHaveCSS('background-color', 'rgb(30, 107, 82)');
   });
 
-  test('a Premium café: a second scan explains how to share details without a second card', async ({ page }) => {
+  test('a Premium business: a second scan explains how to share details without a second card', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('card:cafe-a', '1'));
     await mockApi(page, () => ({ ...INFO, cafe: { ...INFO.cafe, premium: true } }));
     await page.goto('/join.html?c=cafe-a');
@@ -335,9 +335,9 @@ test.describe('join page', () => {
     await expect(page).toHaveURL(/saved$/);
 
     await page.goto('/join.html?c=cafe-a');
-    await expect(page.getByText('You already have a stamp card for this café')).toBeVisible();
+    await expect(page.getByText('You already have a stamp card for this business')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add to Google Wallet' })).toBeHidden();
-    await page.goto('/join.html?c=cafe-b'); // another café is fine
+    await page.goto('/join.html?c=cafe-b'); // another business is fine
     await expect(page.getByRole('button', { name: 'Add to Google Wallet' })).toBeVisible();
 
     await page.goto('/join.html?c=cafe-a');
@@ -347,7 +347,7 @@ test.describe('join page', () => {
     expect(requests.length).toBe(2);
   });
 
-  test('explains an unknown café', async ({ page }) => {
+  test('explains an unknown business', async ({ page }) => {
     await mockApi(page, () => ({ ok: false, error: 'unknown_cafe' }));
     await page.goto('/join.html?c=nope');
     // Said straight away, before anyone taps.
@@ -384,7 +384,7 @@ test.describe('join page', () => {
     await expect(page.getByText('Apple Wallet cards are coming soon')).toBeHidden();
   });
 
-  test('asks for nothing personal at a Basic café', async ({ page }) => {
+  test('asks for nothing personal at a Basic business', async ({ page }) => {
     await mockApi(page, () => INFO);
     await page.goto('/join.html?c=cafe-a');
     await expect(page.locator('#offer')).toHaveText('Collect 8 stamps, get Free coffee.');
@@ -393,14 +393,14 @@ test.describe('join page', () => {
     await expect(page.locator('.powered')).toHaveText('Powered by Comeagain');
   });
 
-  test('a café whose trial has ended takes no new cards', async ({ page }) => {
+  test('a business whose trial has ended takes no new cards', async ({ page }) => {
     await mockApi(page, () => ({ ...INFO, cafe: { ...INFO.cafe, open: false } }));
     await page.goto('/join.html?c=cafe-a');
-    await expect(page.locator('#msg')).toHaveText("This café isn't taking new cards right now. Please ask staff.");
+    await expect(page.locator('#msg')).toHaveText("This business isn't taking new cards right now. Please ask staff.");
     await expect(page.getByRole('button', { name: 'Add to Google Wallet' })).toBeDisabled();
   });
 
-  test('Premium café: sharing is optional; "Just the card" sends nothing, filled-in details are sent', async ({ page }) => {
+  test('Premium business: sharing is optional; "Just the card" sends nothing, filled-in details are sent', async ({ page }) => {
     const PREMIUM = { ...INFO, cafe: { ...INFO.cafe, premium: true, open: true } };
     const requests = await mockApi(page, (b) => (b.action === 'cafeinfo' ? PREMIUM : { ok: true, link: 'http://localhost:4173/style.css?saved' }));
     await page.goto('/join.html?c=cafe-a');
@@ -426,7 +426,7 @@ test.describe('join page', () => {
   });
 });
 
-test('counter poster: QR code for the join link, with the café branding', async ({ page }) => {
+test('counter poster: QR code for the join link, with the business branding', async ({ page }) => {
   await mockApi(page, () => INFO);
   await page.goto('/counter.html?c=cafe-a');
   await expect(page.locator('.poster .name')).toHaveText('Bean Bar');
@@ -459,7 +459,7 @@ for (const [layout, file] of [['', 'cafe-a-poster.pdf'], ['&layout=cards', 'cafe
   });
 }
 
-test.describe('café owner page', () => {
+test.describe('business owner page', () => {
   const signedIn = async (page) => {
     await page.addInitScript(() => {
       if (!sessionStorage.getItem('oauthState')) { sessionStorage.setItem('oauthState', 'st'); sessionStorage.setItem('oauthNonce', 'nn'); }
@@ -484,7 +484,7 @@ test.describe('café owner page', () => {
     expect(requests).toHaveLength(0);
   });
 
-  test('set-up wizard: café, card design with preview, try it, poster, then the dashboard', async ({ page }) => {
+  test('set-up wizard: business, card design with preview, try it, poster, then the dashboard', async ({ page }) => {
     await signedIn(page);
     let cafes = [];
     const requests = await mockApi(page, (b) => {
@@ -503,9 +503,9 @@ test.describe('café owner page', () => {
     expect(requests[0]).toEqual({ action: 'login', idToken: 'IDTOKEN', nonce: 'nn' });
     expect(requests[1]).toEqual({ action: 'mycafes', session: 'SESSION' });
 
-    // Step 1: no café yet, so the wizard opens. Missing reward is caught before sending anything.
+    // Step 1: no business yet, so the wizard opens. Missing reward is caught before sending anything.
     await expect(page.getByText('Step 1 of 4')).toBeVisible();
-    await page.getByRole('textbox', { name: /^Café name/ }).fill('Corner Café');
+    await page.getByRole('textbox', { name: /^Business name/ }).fill('Corner Café');
     await page.getByRole('button', { name: 'Next: your card' }).click();
     await expect(page.locator('#msg')).toContainText('describe the reward');
     await page.getByLabel('The reward').fill('Free coffee');
@@ -615,7 +615,7 @@ test.describe('café owner page', () => {
     await expect(page.locator('#dashCards')).toHaveAttribute('href', /counter\.html\?c=corner-cafe-ab12c&layout=cards$/);
   });
 
-  test('close café: needs the exact name, then deletes and returns to set-up', async ({ page }) => {
+  test('close business: needs the exact name, then deletes and returns to set-up', async ({ page }) => {
     await signedIn(page);
     let cafes = [{ id: 'corner-cafe-ab12c', name: 'Corner Café', target: 9, reward: 'Free coffee', color: '#5b3a29', logoUrl: null }];
     const requests = await mockApi(page, (b) => {
@@ -627,25 +627,25 @@ test.describe('café owner page', () => {
     });
     await page.goto('/start.html#id_token=IDTOKEN&state=st');
     await page.getByRole('tab', { name: 'Design' }).click();
-    await page.getByLabel('Type the café name to confirm').fill('Corner');
-    await page.getByRole('button', { name: 'Close café and delete its data' }).click();
-    await expect(page.locator('#msg')).toContainText('Type the café name exactly');
+    await page.getByLabel('Type the business name to confirm').fill('Corner');
+    await page.getByRole('button', { name: 'Close business and delete its data' }).click();
+    await expect(page.locator('#msg')).toContainText('Type the business name exactly');
     expect(requests.filter((r) => r.action === 'closecafe')).toHaveLength(0);
 
     page.once('dialog', (d) => d.accept());
-    await page.getByLabel('Type the café name to confirm').fill('corner café');
-    await page.getByRole('button', { name: 'Close café and delete its data' }).click();
+    await page.getByLabel('Type the business name to confirm').fill('corner café');
+    await page.getByRole('button', { name: 'Close business and delete its data' }).click();
     await expect(page.locator('#msg')).toContainText('closed');
     await expect(page.getByText('Step 1 of 4')).toBeVisible();
     expect(requests.find((r) => r.action === 'closecafe')).toMatchObject({ cafe: 'corner-cafe-ab12c', confirmName: 'corner café', session: 'SESSION' });
   });
 
-  test('the café dashboard never shows admin things, even for an admin account', async ({ page }) => {
+  test('the business dashboard never shows admin things, even for an admin account', async ({ page }) => {
     await signedIn(page);
     const requests = await mockApi(page, () => ({ ok: true, session: 'SESSION', email: 'admin@example.com', cafes: [] }));
     await page.goto('/start.html#id_token=IDTOKEN&state=st');
     await expect(page.getByText('Step 1 of 4')).toBeVisible();
-    await expect(page.getByText(/Service alerts|All cafés/)).toHaveCount(0);
+    await expect(page.getByText(/Service alerts|All businesses/)).toHaveCount(0);
     expect(requests.map((r) => r.action)).not.toContain('admincafes');
   });
 
@@ -672,7 +672,7 @@ test.describe('café owner page', () => {
     const href = await page.locator('#signinLink').getAttribute('href');
     expect(new URL(href).searchParams.get('redirect_uri')).toBe('http://localhost:4173/start.html');
     expect(await page.evaluate(() => sessionStorage.getItem('oauthFor'))).toBe('admin');
-    await expect(page.getByRole('link', { name: "Sign in to your café's dashboard" })).toBeVisible();
+    await expect(page.getByRole('link', { name: "Sign in to your business's dashboard" })).toBeVisible();
 
     await page.evaluate(() => localStorage.setItem('comeagainAdminSession', 'S'));
     const requests = await mockApi(page, (b) => ({
@@ -775,14 +775,14 @@ test('landing page: pricing section, and terms linked from the footer', async ({
   await page.goto('/index.html');
   await page.locator('footer').getByRole('link', { name: 'Terms' }).click();
   await expect(page).toHaveURL(/terms\.html$/);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Terms for cafés');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Terms for businesses');
   await expect(page.getByRole('link', { name: 'privacy page' }).first()).toHaveAttribute('href', 'privacy.html');
   await expect(page.locator('body')).toContainText('joint controllers');
 });
 
 test('sign-in screen links to the terms', async ({ page }) => {
   await page.goto('/start.html');
-  await expect(page.getByRole('link', { name: 'terms for cafés' })).toHaveAttribute('href', 'terms.html');
+  await expect(page.getByRole('link', { name: 'terms for businesses' })).toHaveAttribute('href', 'terms.html');
 });
 
 test('table cards: four copies on one page, each with the QR code and branding', async ({ page }) => {
@@ -897,12 +897,12 @@ test.describe('plans and Premium (dashboard)', () => {
     expect(text).toContain('P2P2P2,"\'=HYPERLINK(""http://x"")"'); // never a formula in Excel
   });
 
-  test('the operator sees every café and records a payment (admin.html)', async ({ page }) => {
+  test('the operator sees every business and records a payment (admin.html)', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('comeagainAdminSession', 'SESSION'));
     const requests = await mockApi(page, (b) => ({
       admincafes: { ok: true, email: 'admin@example.com', alerts: [], premium: { optedIn: 7, offers: 3, visits30: 40, messagesSent30: 2 },
-        cafes: [{ id: 'other-1', name: 'Other Café', ownerEmail: 'o@example.com', plan: 'premium', access: 'expired', trialEndsAt: 1, paidUntil: null, createdAt: 1 }] },
-      adminsetplan: { ok: true, cafe: { id: 'other-1', name: 'Other Café', plan: 'premium', access: 'paid', trialEndsAt: 1, paidUntil: Date.now() + 30 * DAY } },
+        cafes: [{ id: 'other-1', name: 'Other Business', ownerEmail: 'o@example.com', plan: 'premium', access: 'expired', trialEndsAt: 1, paidUntil: null, createdAt: 1 }] },
+      adminsetplan: { ok: true, cafe: { id: 'other-1', name: 'Other Business', plan: 'premium', access: 'paid', trialEndsAt: 1, paidUntil: Date.now() + 30 * DAY } },
     })[b.action]);
     await page.goto('/admin.html');
     await expect(page.locator('#adminTotals')).toContainText('7 customers sharing');
@@ -910,7 +910,7 @@ test.describe('plans and Premium (dashboard)', () => {
     await expect(page.getByText('Service alerts: none in the last 7 days')).toBeVisible();
     page.once('dialog', (d) => d.accept());
     await page.getByRole('button', { name: '+1 month' }).click();
-    await expect(page.locator('#msg')).toContainText('Other Café: premium, paid.');
+    await expect(page.locator('#msg')).toContainText('Other Business: premium, paid.');
     expect(requests.find((r) => r.action === 'adminsetplan')).toEqual({ action: 'adminsetplan', cafe: 'other-1', extend: 'month', session: 'SESSION' });
   });
 

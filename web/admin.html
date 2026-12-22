@@ -21,19 +21,19 @@
 
 <section id="signin" class="hidden">
   <h1>Comeagain admin</h1>
-  <p>For the people who run Comeagain: every café, plans and payments, and service alerts.</p>
-  <p class="hint">Café owners: this isn't your page. <a href="start.html">Sign in to your café's dashboard</a>.</p>
+  <p>For the people who run Comeagain: every business, plans and payments, and service alerts.</p>
+  <p class="hint">Business owners: this isn't your page. <a href="start.html">Sign in to your business's dashboard</a>.</p>
   <a id="signinLink"><button class="big">Admin sign in with Google</button></a>
 </section>
 
 <section id="notAdmin" class="hidden">
   <h1>Not an admin account</h1>
   <p><span id="notAdminEmail"></span> can't open the admin page. You've been signed out here.</p>
-  <p><a href="start.html">Go to the café dashboard</a> · <a href="#" id="tryAgain">Sign in with another account</a></p>
+  <p><a href="start.html">Go to the business dashboard</a> · <a href="#" id="tryAgain">Sign in with another account</a></p>
 </section>
 
 <section id="admin" class="hidden">
-  <h1>All cafés</h1>
+  <h1>All businesses</h1>
   <div id="alerts"></div>
   <div class="panel">
     <p class="hint" id="adminTotals"></p>
@@ -50,7 +50,7 @@ const $ = (id) => document.getElementById(id);
 const KEY = 'comeagainAdminSession';
 const ERRORS = {
   not_admin: 'This account is not an admin.',
-  not_found: 'That café no longer exists.',
+  not_found: 'That business no longer exists.',
   bad_plan: 'Unknown plan.',
 };
 const say = (text, ok = false) => { $('msg').textContent = text; $('msg').className = `msg ${ok ? 'ok' : 'bad'}`; };
@@ -116,7 +116,7 @@ async function load() {
   show('admin');
   renderAlerts(res.alerts || []);
   const p = res.premium;
-  $('adminTotals').textContent = `${res.cafes.length} cafés. Premium, all cafés: ${p.optedIn} customers sharing, ${p.offers} want offers, `
+  $('adminTotals').textContent = `${res.cafes.length} businesses. Premium, all businesses: ${p.optedIn} customers sharing, ${p.offers} want offers, `
     + `${p.visits30} visits and ${p.messagesSent30} messages in 30 days.`;
   $('adminList').replaceChildren(...res.cafes.map((c) => {
     const row = document.createElement('div');
@@ -150,7 +150,7 @@ async function load() {
 }
 
 $('adminRefresh').addEventListener('click', async (e) => {
-  if (!confirm('Send every café\'s card design to Google Wallet again? Cards update silently.')) return;
+  if (!confirm('Send every business\'s card design to Google Wallet again? Cards update silently.')) return;
   e.target.disabled = true;
   const r = await api({ action: 'adminrefresh' });
   e.target.disabled = false;
