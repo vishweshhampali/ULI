@@ -127,13 +127,15 @@ export function AppleWalletProvider(config) {
   /** The signed .pkpass for a card. logoPng: the café's logo when it is a PNG (Apple takes PNG only). */
   async function passFile({ card, cafe, saved = [], logoPng = null }) {
     const count = Math.min(card.count, cafe.target);
-    const [icon, strip] = await Promise.all([config.assets('/assets/default-logo.png'), config.assets(`/assets/grid/${cafe.target}-${count}.png`)]);
+    // Transparent strip (scripts/apple-grid.mjs): white circles on dark cafe colours, dark ones on light colours.
+    const ink = isLight(rgb(cafe.color)) ? 'dark' : 'light';
+    const [icon, strip] = await Promise.all([config.assets('/assets/default-logo.png'), config.assets(`/assets/apple-grid/${ink}/${cafe.target}-${count}.png`)]);
     const logo = logoPng || icon;
     const files = [
       { name: 'pass.json', data: enc.encode(JSON.stringify(passJson(card, cafe, saved, await authToken(card.passId)))) },
       { name: 'icon.png', data: icon }, { name: 'icon@2x.png', data: icon },
       { name: 'logo.png', data: logo }, { name: 'logo@2x.png', data: logo },
-      { name: 'strip.png', data: strip }, { name: 'strip@2x.png', data: strip },
+      { name: 'strip.png', data: strip }, { name: 'strip@2x.png', data: strip }, { name: 'strip@3x.png', data: strip },
     ];
     const manifest = {};
     for (const f of files) manifest[f.name] = hex(await crypto.subtle.digest('SHA-1', f.data));

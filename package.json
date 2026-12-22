@@ -7,7 +7,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "vendor": "node scripts/vendor.mjs",
-    "grid": "node scripts/grid.mjs",
+    "grid": "node scripts/grid.mjs && node scripts/apple-grid.mjs",
     "worker:deploy": "wrangler deploy --config worker/wrangler.toml",
     "worker:migrate": "wrangler d1 migrations apply DB --remote --config worker/wrangler.toml"
   },

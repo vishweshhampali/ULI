@@ -133,7 +133,7 @@ describe('Apple Wallet: the pass', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('Content-Type')).toBe('application/vnd.apple.pkpass');
     const files = unzip(new Uint8Array(await res.arrayBuffer()));
-    expect(Object.keys(files).sort()).toEqual(['icon.png', 'icon@2x.png', 'logo.png', 'logo@2x.png', 'manifest.json', 'pass.json', 'signature', 'strip.png', 'strip@2x.png']);
+    expect(Object.keys(files).sort()).toEqual(['icon.png', 'icon@2x.png', 'logo.png', 'logo@2x.png', 'manifest.json', 'pass.json', 'signature', 'strip.png', 'strip@2x.png', 'strip@3x.png']);
 
     const pass = JSON.parse(new TextDecoder().decode(files['pass.json']));
     expect(pass).toMatchObject({
@@ -143,7 +143,8 @@ describe('Apple Wallet: the pass', () => {
     expect(pass.barcodes[0]).toMatchObject({ format: 'PKBarcodeFormatQR', message: c.cardId, altText: `${c.cardId.slice(0, 4)}-${c.cardId.slice(4, 8)}` });
     expect(pass.storeCard.headerFields[0]).toMatchObject({ label: 'Stamps', value: '0 / 3' });
     expect(JSON.stringify(pass)).not.toContain('changeMessage'); // updates never notify
-    expect(files['strip.png']).toEqual(new Uint8Array(readFileSync(new URL('assets/grid/3-0.png', WEB))));
+    // iPhone strip: transparent, white circles on the default dark coffee colour.
+    expect(files['strip.png']).toEqual(new Uint8Array(readFileSync(new URL('assets/apple-grid/light/3-0.png', WEB))));
 
     // The manifest lists every file's SHA-1, and the signature over it verifies with OpenSSL.
     const manifest = JSON.parse(new TextDecoder().decode(files['manifest.json']));
@@ -293,6 +294,15 @@ describe('Apple Wallet: updates', () => {
     expect(list.serialNumbers).toEqual([c.passId]);
     const pass = JSON.parse(new TextDecoder().decode(unzip(new Uint8Array(await (await s.http(`/apple/v1/passes/${TYPE}/${c.passId}`, { headers: c.auth })).arrayBuffer()))['pass.json']));
     expect(pass.backgroundColor).toBe('rgb(29, 78, 137)');
+  });
+
+  it('a light café colour gets dark circles on the strip', async () => {
+    const s = setup();
+    const c = await iphoneCard(s);
+    await s.call({ action: 'updatecafe', cafe: c.cafe.id, session: c.session, name: 'Bean Bar', target: 3, color: '#f3d9b1' });
+    const files = unzip(new Uint8Array(await (await s.http(`/apple/v1/passes/${TYPE}/${c.passId}`, { headers: c.auth })).arrayBuffer()));
+    expect(files['strip@3x.png']).toEqual(new Uint8Array(readFileSync(new URL('assets/apple-grid/dark/3-0.png', WEB))));
+    expect(JSON.parse(new TextDecoder().decode(files['pass.json'])).foregroundColor).toBe('rgb(26, 26, 26)');
   });
 });
 
