@@ -749,7 +749,11 @@ test('landing page: pitch, demo card and the free month', async ({ page }) => {
   await page.goto('/index.html');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Turn first visits into regulars.');
   await expect(page.locator('.wordmark img')).toHaveAttribute('src', 'assets/mark.svg');
-  await expect(page.locator('#demo .pass')).toContainText('Corner Café stamp card');
+  const demo = page.locator('#demo .ipass'); // iPhone-style card, laid out like the real Apple pass
+  await expect(demo).toContainText('Corner Café');
+  await expect(demo).toContainText('3 more stamps for');
+  await expect(demo.locator('.ipass-strip')).toHaveAttribute('src', 'assets/apple-grid/light/9-6.png');
+  await expect(page.locator('.chips')).toContainText('Works with any till');
   await expect(page.locator('.hero')).toContainText('30 days free, then from £20 a month');
   await page.getByRole('button', { name: 'Start your free month' }).first().click();
   await expect(page).toHaveURL(/start\.html$/);

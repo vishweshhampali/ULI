@@ -73,6 +73,59 @@ export function renderPass(box, cafe, count = 3) {
   box.append(pass);
 }
 
+/** Same light/dark rule as the iPhone pass (worker/src/apple.js), so the preview picks the same circles. */
+function lightForApple(hex) {
+  const n = parseInt(String(hex || DEFAULT_COLOR).slice(1), 16);
+  return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.62;
+}
+
+/**
+ * Draws an iPhone (Apple Wallet) style preview of the café's pass into `box`, laid out like the real pass:
+ * logo and name, stamp count, the stamp strip on the café colour, "N more stamps for", and the QR code.
+ */
+export function renderIphonePass(box, cafe, count = 3) {
+  const color = cafe.color || DEFAULT_COLOR;
+  const target = Math.min(Math.max(Number(cafe.target) || 9, 1), 20);
+  const shown = Math.min(count, target);
+  const light = lightForApple(color);
+  box.innerHTML = '';
+  const pass = el('div', 'ipass');
+  pass.style.background = color;
+  pass.style.color = light ? '#1a1a1a' : '#ffffff';
+
+  const head = el('div', 'ipass-head');
+  const logo = el('div', 'ipass-logo');
+  if (cafe.logoUrl) {
+    const img = el('img');
+    img.src = cafe.logoUrl;
+    img.alt = '';
+    logo.append(img);
+  } else logo.textContent = (cafe.name || '?').trim().charAt(0).toUpperCase();
+  const count_ = el('div', 'ipass-count');
+  count_.append(el('div', 'ipass-label', 'Stamps'), el('div', 'ipass-big', `${shown} / ${target}`));
+  head.append(logo, el('div', 'ipass-name', cafe.name || 'Your café'), count_);
+
+  const strip = el('img', 'ipass-strip');
+  strip.src = `assets/apple-grid/${light ? 'dark' : 'light'}/${target}-${shown}.png`;
+  strip.alt = `${shown} of ${target} stamps`;
+
+  const left = target - shown;
+  const line = el('div', 'ipass-line');
+  line.append(
+    el('div', 'ipass-label', left ? `${left} more stamp${left === 1 ? '' : 's'} for` : 'Reward ready!'),
+    el('div', 'ipass-reward', cafe.reward || 'your reward'),
+  );
+
+  const qr = el('div', 'ipass-qr');
+  qr.append(sampleQr(), el('div', 'pass-code', 'ABCD-EFGH'));
+
+  pass.append(head, strip, line, qr);
+  box.append(pass);
+}
+
+/** The sample QR code on its own (for drawings of the poster). */
+export const sampleQrBox = () => sampleQr();
+
 // A real QR code for a made-up card, so the preview looks like the pass. Made once.
 let qrSvg;
 function sampleQr() {
