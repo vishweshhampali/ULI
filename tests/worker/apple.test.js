@@ -142,6 +142,7 @@ describe('Apple Wallet: the pass', () => {
     });
     expect(pass.barcodes[0]).toMatchObject({ format: 'PKBarcodeFormatQR', message: c.cardId, altText: `${c.cardId.slice(0, 4)}-${c.cardId.slice(4, 8)}` });
     expect(pass.storeCard.headerFields[0]).toMatchObject({ label: 'Stamps', value: '0 / 3' });
+    expect(pass.storeCard.secondaryFields).toEqual([{ key: 'reward', label: '3 more stamps for', value: 'A free treat' }]);
     expect(JSON.stringify(pass)).not.toContain('changeMessage'); // updates never notify
     // iPhone strip: transparent, white circles on the default dark coffee colour.
     expect(files['strip.png']).toEqual(new Uint8Array(readFileSync(new URL('assets/apple-grid/light/3-0.png', WEB))));
@@ -222,7 +223,10 @@ describe('Apple Wallet: updates', () => {
     const latest = await s.http(`/apple/v1/passes/${TYPE}/${c.passId}`, { headers: c.auth });
     const pass = JSON.parse(new TextDecoder().decode(unzip(new Uint8Array(await latest.arrayBuffer()))['pass.json']));
     expect(pass.barcodes[0].message).toBe(fresh.card_id);
-    expect(pass.storeCard.secondaryFields[0].label).toBe('Saved reward');
+    expect(pass.storeCard.secondaryFields).toEqual([
+      { key: 'reward', label: '1 more stamp for', value: 'A free treat' },
+      { key: 'saved', label: 'Saved reward', value: expect.stringMatching(/^Use by \d+ \w+$/) },
+    ]);
     expect(pass.storeCard.headerFields[0].value).toBe('2 / 3');
   });
 

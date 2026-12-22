@@ -79,12 +79,15 @@ export function AppleWalletProvider(config) {
     const reward = cafe.reward || 'Reward';
     const bg = rgb(cafe.color);
     const fg = isLight(bg) ? [26, 26, 26] : [255, 255, 255];
-    let line;
-    if (full) line = { key: 'reward', label: 'Reward ready!', value: cafe.reward || 'Show at the counter' };
-    else if (saved.length) {
-      line = { key: 'reward', label: saved.length === 1 ? 'Saved reward' : `Saved rewards: ${saved.length}`,
-        value: `${reward}, until ${dayMonth(saved[0].expiresAt)}` };
-    } else line = { key: 'reward', label: 'Reward', value: reward };
+    // Front text under the stamps: how far to go ("4 more stamps for / Free coffee"), then any saved reward.
+    const left = cafe.target - Math.min(card.count, cafe.target);
+    const front = [full
+      ? { key: 'reward', label: 'Reward ready!', value: cafe.reward || 'Show at the counter' }
+      : { key: 'reward', label: `${left} more stamp${left === 1 ? '' : 's'} for`, value: cafe.reward || 'your reward' }];
+    if (saved.length) {
+      front.push({ key: 'saved', label: saved.length === 1 ? 'Saved reward' : `Saved rewards: ${saved.length}`,
+        value: `Use by ${dayMonth(saved[0].expiresAt)}` });
+    }
     const rule = cafe.saveMax > 0
       ? ` You can save a reward for later: it lasts ${cafe.saveDays} days${cafe.saveMax > 1 ? `, and you can keep up to ${cafe.saveMax}` : ''}.`
       : '';
@@ -118,7 +121,7 @@ export function AppleWalletProvider(config) {
       barcodes: [{ format: 'PKBarcodeFormatQR', message: card.cardId, messageEncoding: 'iso-8859-1', altText: formatShortCode(card.cardId) }],
       storeCard: {
         headerFields: [{ key: 'stamps', label: 'Stamps', value: `${Math.min(card.count, cafe.target)} / ${cafe.target}` }],
-        secondaryFields: [line],
+        secondaryFields: front,
         backFields: back,
       },
     };
