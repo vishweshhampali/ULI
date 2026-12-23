@@ -53,6 +53,7 @@ input.code-input, .rcode { text-transform: uppercase; letter-spacing: .08em; fon
 .wordmark img { width: 1.9rem; height: 1.9rem; }
 .wordmark:hover { color: var(--black); }
 .topbar .hint { text-align: right; font-size: .85rem; }
+.topbar .hint a { white-space: nowrap; }
 
 /* ---------- messages ---------- */
 .msg { padding: .9rem 1rem; border-radius: var(--radius); margin: .6rem 0; font-weight: 600; }

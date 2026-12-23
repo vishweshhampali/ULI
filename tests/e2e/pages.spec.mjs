@@ -587,11 +587,15 @@ test.describe('business owner page', () => {
     await expect(page.locator('#tStamps')).toHaveText('11');
     await expect(page.locator('#tRewards')).toHaveText('1');
     await expect(page.locator('#checklist')).toBeHidden(); // customers and stamps: nothing left to set up
+    await expect(page.locator('.dashPreview .ipass')).toContainText('Corner Café');
+    await page.locator('.dashPreview').getByRole('button', { name: 'Android' }).click();
+    await expect(page.locator('.dashPreview .pass')).toContainText('Free coffee');
+    await page.locator('.dashPreview').getByRole('button', { name: 'iPhone' }).click();
 
     await expect(page.locator('#stampLink')).toHaveAttribute('href', 'http://localhost:4173/stamp.html?cafe=corner-cafe-ab12c');
     await page.getByRole('tab', { name: 'Design' }).click();
     await page.getByLabel('The reward').fill('Free cake');
-    await expect(page.locator('[data-panel=design] .pass')).toContainText('Free cake');
+    await expect(page.locator('[data-panel=design] .ipass')).toContainText('Free cake');
     await page.getByRole('button', { name: 'Save changes' }).click();
     await expect(page.locator('#msg')).toContainText('Saved');
     expect(requests.find((r) => r.action === 'updatecafe')).toMatchObject({ cafe: 'corner-cafe-ab12c', reward: 'Free cake', target: 9 });

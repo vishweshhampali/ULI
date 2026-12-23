@@ -43,8 +43,40 @@
   .seg { display: flex; justify-content: center; gap: .3rem; margin-top: .6rem; }
   .seg button { width: auto; margin: 0; padding: .4rem 1rem; font-size: .85rem; background: #fff; color: var(--ink); border: 2px solid #d4d4d4; border-radius: 999px; }
   .seg button[aria-pressed="true"] { background: var(--black); color: #fff; border-color: var(--black); }
+  .cardSide { background: #f7f5f2; border-radius: 1.4rem; padding: 1rem 1rem 1.4rem; margin: 1rem 0; }
+  .cardSide .pass, .cardSide .ipass { max-width: 19rem; margin: .8rem auto 0; }
+  .cardSide .cap { text-align: center; color: var(--grey); font-size: .85rem; margin: 0; }
+
+  /* dashboard: same look as the home page (soft boxes, no borders, card beside the work) */
+  .dash-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1.5rem; margin-top: .4rem; }
+  .dash-head h1 { font-size: clamp(1.8rem, 3.6vw, 2.6rem); letter-spacing: -.03em; line-height: 1.05; margin: .3rem 0; }
+  .dash-head .sub { color: var(--grey); margin: 0; font-size: .95rem; }
+  .dash-head #stampLink { flex: 1 1 100%; text-decoration: none; }
+  .tillhint { margin: .2rem 0 1rem; }
+  #dash .panel { background: #f7f5f2; border: 0; border-radius: 1.2rem; padding: 1.3rem; }
+  #dash .panel.danger { background: #fff; border: 1.5px solid #f3c4c2; }
+  #dash .panel.plan { background: #fff; border: 2px solid var(--line); }
+  #dash .panel.plan.current { border-color: var(--red); }
+  #dash .totals { grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: .7rem; }
+  #dash .totals div { background: #f7f5f2; border: 0; border-radius: 1rem; padding: 1rem 1.1rem; }
+  #dash .totals b { font-size: 2.1rem; letter-spacing: -.02em; }
+  #dash .tabs { margin: .5rem 0 1.4rem; }
+  #dash .panel.plan { display: flex; flex-direction: column; }
+  #dash .plan ul { padding: 0; flex: 1; }
+  #dash .plan li { list-style: none; padding: .25rem 0 .25rem 1.5rem; position: relative; }
+  #dash .plan li::before { content: ""; position: absolute; left: .1rem; top: .6rem; width: .8rem; height: .4rem; border-left: 2.5px solid currentColor; border-bottom: 2.5px solid currentColor; transform: rotate(-45deg); }
+  .dash-grid { display: grid; gap: 0 3rem; }
+  .charts { display: grid; gap: 0 1rem; }
+  .narrow { max-width: 40rem; }
   @media (min-width: 56rem) {
-    body[data-view="signin"], body[data-view="setup"] { max-width: 64rem; padding-left: 1.5rem; padding-right: 1.5rem; }
+    body[data-view="signin"], body[data-view="setup"], body[data-view="dash"] { max-width: 64rem; padding-left: 1.5rem; padding-right: 1.5rem; }
+    .dash-head #stampLink { flex: 0 0 17rem; }
+    .dash-head #stampLink button { margin: 0; }
+    #dash .tabs button { font-size: 1rem; padding: .8rem 1rem; }
+    .dash-grid { grid-template-columns: minmax(0, 1fr) 22rem; align-items: start; }
+    .dash-grid .cardSide { position: sticky; top: 1rem; margin-top: 0; }
+    .charts { grid-template-columns: 1fr 1fr; }
+    .charts .panel { margin: .5rem 0; }
     .signin-grid { grid-template-columns: 1.1fr 1fr; gap: 4rem; align-items: center; margin-top: 2rem; }
     .setup-grid { grid-template-columns: minmax(0, 1fr) 22rem; gap: 3.5rem; align-items: start; }
     #setupPreview { position: sticky; top: 1rem; }
@@ -137,24 +169,22 @@
     <button id="finish" type="button" class="dark">Go to my dashboard</button>
   </div>
   </div>
-  <aside id="setupPreview" aria-label="Card preview">
-    <p class="cap">Your card, as you type</p>
-    <div class="seg" role="group" aria-label="Phone">
-      <button type="button" data-kind="apple" aria-pressed="true">iPhone</button>
-      <button type="button" data-kind="google" aria-pressed="false">Android</button>
-    </div>
-    <div class="previewBox"></div>
-  </aside>
+  <aside id="setupPreview" aria-label="Card preview"></aside>
   </div>
 </section>
 
 <!-- ============ dashboard ============ -->
 <section id="dash" class="hidden">
   <select id="cafePick" class="hidden" aria-label="Business"></select>
-  <h1 id="dashName"></h1>
+  <div class="dash-head">
+    <div>
+      <h1 id="dashName"></h1>
+      <p class="sub" id="dashSub"></p>
+    </div>
+    <a id="stampLink"><button type="button" class="big">Stamp a card</button></a>
+  </div>
   <div id="expired" class="msg bad hidden"><span id="expiredText"></span> <a href="#" id="toPlan">See your plan</a></div>
-  <a id="stampLink"><button type="button" class="big">Stamp a card</button></a>
-  <p class="hint">At the till: open this site on the till phone, sign in with this Google account and tap <strong>Stamp a card</strong>.
+  <p class="hint tillhint">At the till: open this site on the till phone, sign in with this Google account and tap <strong>Stamp a card</strong>.
     It stays signed in while it's used. Anyone using that phone can also open this dashboard.</p>
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
@@ -166,6 +196,8 @@
   </nav>
 
   <div data-panel="overview">
+   <div class="dash-grid">
+   <div>
     <div id="checklist" class="panel hidden">
       <h2>Getting started</h2>
       <ul class="checks"></ul>
@@ -177,21 +209,23 @@
       <div><b id="tRewards">–</b>rewards given</div>
       <div><b id="tSaved">–</b>rewards saved</div>
     </div>
-    <div class="dashPreview"></div>
-    <button id="addCafe" type="button" class="secondary">Add another business</button>
     <div class="panel">
       <h2>Lost a phone?</h2>
       <p class="hint">Signs this account out on every phone and computer, this one too. Then sign in again on the phones you still use.</p>
       <button id="signoutAll" type="button" class="secondary">Sign out everywhere</button>
     </div>
+    <button id="addCafe" type="button" class="secondary">Add another business</button>
+   </div>
+   <aside class="cardSide dashPreview" aria-label="Your card"></aside>
+   </div>
   </div>
 
   <div data-panel="design" class="hidden">
+   <div class="dash-grid">
+   <div>
     <div class="basics"></div>
     <div class="look"></div>
     <div class="saving"></div>
-    <p class="hint">Preview:</p>
-    <div class="preview"></div>
     <button id="saveDesign" type="button">Save changes</button>
     <p class="hint">Every customer's card updates within a few minutes.</p>
 
@@ -205,9 +239,12 @@
         <button type="submit" class="secondary">Close business and delete its data</button>
       </form>
     </div>
+   </div>
+   <aside class="cardSide designPreview" aria-label="Card preview"></aside>
+   </div>
   </div>
 
-  <div data-panel="poster" class="hidden">
+  <div data-panel="poster" class="hidden narrow">
     <p>Customers scan the counter poster to get your card.</p>
     <a id="dashPoster" target="_blank"><button type="button">Open the poster (print or PDF)</button></a>
     <a id="dashCards" target="_blank"><button type="button" class="secondary">Table cards, 4 per page (print or PDF)</button></a>
@@ -216,7 +253,7 @@
     <div id="joinLink" class="linkbox"></div>
   </div>
 
-  <div data-panel="customers" class="hidden">
+  <div data-panel="customers" class="hidden narrow">
     <p>Your cards as a spreadsheet: card code, stamps, rewards given and last stamp. Nothing that says who your customers are.</p>
     <button id="download" type="button" disabled>Download cards (spreadsheet)</button>
     <div class="panel">
@@ -262,10 +299,12 @@
       <div><b id="iOffers">–</b>want offers</div>
       <div><b id="iVisits">–</b>visits in 30 days</div>
     </div>
+    <div class="charts">
     <div class="panel"><h2>Visitors per day</h2><div id="chartDays" class="chart"></div></div>
     <div class="panel"><h2>Busiest hours</h2><div id="chartHours" class="chart"></div></div>
     <div class="panel"><h2>New customers sharing, per week</h2><div id="chartWeeks" class="chart"></div></div>
     <div class="panel"><h2>Birthdays this week</h2><ul id="birthdays"></ul><p id="noBirthdays" class="hint">None in the next 7 days.</p></div>
+    </div>
     <div class="panel">
       <h2>Message your customers</h2>
       <p class="hint">Shows on the card of every customer who asked for offers, with a notification on their phone.
@@ -520,17 +559,24 @@ const isDone = (cafeId, what) => localStorage.getItem(`setup:${what}:${cafeId}`)
 
 // ---------- set-up wizard ----------
 let draft, created;
-// Live card preview beside the form; iPhone or Android, as the owner picks.
+// Card previews (set-up, Overview, Design): iPhone or Android, as the owner picks. The pick is shared.
 let previewKind = 'apple';
-function showPreview(d) {
-  const box = $('setupPreview').querySelector('.previewBox');
-  if (previewKind === 'apple') renderIphonePass(box, d, 3); else renderPass(box, d, 3);
+function mountPreview(box, caption) {
+  box.innerHTML = '<p class="cap"></p><div class="seg" role="group" aria-label="Phone">'
+    + '<button type="button" data-kind="apple">iPhone</button><button type="button" data-kind="google">Android</button></div><div class="previewBox"></div>';
+  box.querySelector('.cap').textContent = caption;
+  let last;
+  const render = (d, count = 3) => {
+    last = [d, count];
+    box.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.kind === previewKind)));
+    (previewKind === 'apple' ? renderIphonePass : renderPass)(box.querySelector('.previewBox'), d, count);
+  };
+  box.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => { previewKind = b.dataset.kind; if (last) render(...last); }));
+  return render;
 }
-$('setupPreview').querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => {
-  previewKind = b.dataset.kind;
-  $('setupPreview').querySelectorAll('.seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-  if (draft) showPreview(draft);
-}));
+const showPreview = mountPreview($('setupPreview'), 'Your card, as you type');
+const showDashCard = mountPreview(document.querySelector('.dashPreview'), 'Your card in customers\' wallets');
+const showDesignCard = mountPreview(document.querySelector('.designPreview'), 'Preview, as you change it');
 function step(n) {
   for (let i = 1; i <= 4; i++) $(`step${i}`).classList.toggle('hidden', i !== n);
   $('setupPreview').classList.toggle('hidden', n > 2);
@@ -665,7 +711,8 @@ function showCafe(id) {
   current = cafes.find((c) => c.id === id) || cafes[0];
   $('cafePick').value = current.id;
   $('dashName').textContent = current.name;
-  renderPass(document.querySelector('.dashPreview'), current);
+  showDashCard(current);
+  $('dashSub').textContent = planLine(current);
   $('dashPoster').href = `${here}counter.html?c=${encodeURIComponent(current.id)}`;
   $('dashCards').href = `${here}counter.html?c=${encodeURIComponent(current.id)}&layout=cards`;
   for (const a of ['dashPoster', 'dashCards']) $(a).onclick = () => { markDone(current.id, 'poster'); renderChecklist(); };
@@ -686,11 +733,21 @@ function showCafe(id) {
 $('cafePick').addEventListener('change', (e) => showCafe(e.target.value));
 $('addCafe').addEventListener('click', () => startSetup(true));
 
+// "Premium · Trial, 12 days left" under the business name.
+function planLine(c) {
+  const plan = c.plan === 'premium' ? 'Premium' : 'Basic';
+  const days = (t) => Math.max(0, Math.ceil((t - Date.now()) / 86400000));
+  if (c.access === 'trial' && c.trialEndsAt) { const n = days(c.trialEndsAt); return `${plan} · Free trial, ${n} day${n === 1 ? '' : 's'} left`; }
+  if (c.access === 'paid' && c.paidUntil) return `${plan} · Paid until ${day(c.paidUntil)}`;
+  if (c.access === 'grace' || c.access === 'expired') return `${plan} · Trial ended`;
+  return c.plan ? plan : '';
+}
+
 let designDraft;
 function openDesign() {
   designDraft = { ...current, logo: null };
   const panel = document.querySelector('[data-panel=design]');
-  const preview = () => renderPass(panel.querySelector('.preview'), designDraft);
+  const preview = () => showDesignCard(designDraft);
   bindBasics(panel.querySelector('.basics'), designDraft, preview);
   bindLook(panel.querySelector('.look'), designDraft, preview);
   bindSaving(panel.querySelector('.saving'), designDraft);
@@ -711,7 +768,7 @@ $('saveDesign').addEventListener('click', async (e) => {
   Object.assign(current, res.cafe);
   $('dashName').textContent = current.name;
   $('cafePick').querySelector(`option[value="${current.id}"]`).textContent = current.name;
-  renderPass(document.querySelector('.dashPreview'), current);
+  showDashCard(current);
   openDesign();
   say(res.walletSynced === false ? 'Saved. Cards will show it after their next stamp.' : 'Saved. Cards update within a few minutes.', true);
 });
