@@ -14,5 +14,5 @@ Keep the phone screens clean and bright (full brightness, no notifications). If 
 | 6 | Optional, for trust | The owner smiling behind the counter, with the Comeagain poster visible. | Ask if we can use their name and business name under it. |
 | 7 | Optional | Close-up of the poster or table card in use: on a counter next to the till, or in the window. | Straight on, no glare. |
 
-Stock photos used in the mock-ups came from Unsplash (free licence, credit appreciated): phoebe lynch, Markus Winkler, delfina pan, Anh Tran, Buddy AN, Giorgio Trovato, Skyler Smith, Clay Banks, Joey Zhou, Chaps & Co, Yuliia Martsynkevych.
+Stock photos used in the mock-ups came from Unsplash (free licence, credit appreciated): Nafinia Putra (cover, café counter), phoebe lynch, Markus Winkler, delfina pan, Anh Tran, Buddy AN, Giorgio Trovato, Skyler Smith, Clay Banks, Joey Zhou, Chaps & Co, Yuliia Martsynkevych.
 Avoid stock photos that show card payments or card readers: Comeagain doesn't take payments, and it would mislead.

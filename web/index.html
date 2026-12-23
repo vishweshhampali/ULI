@@ -8,7 +8,9 @@
 <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <style>
-  body { max-width: 68rem; padding-left: 1.25rem; padding-right: 1.25rem; }
+  body { max-width: 76rem; padding-left: 1.25rem; padding-right: 1.25rem; }
+  /* no line under the header: it runs straight into the photo */
+  .topbar { border-bottom: 0; margin-bottom: 0; padding-bottom: .5rem; }
   .topbar nav { display: flex; align-items: center; gap: 1.1rem; font-size: .95rem; }
   .topbar nav a { color: inherit; text-decoration: none; }
   .topbar nav a:hover { color: var(--red); }
@@ -22,9 +24,9 @@
   /* hero: words on the left over the photo (photo below the words on phones).
      Stand-in photo: replace with shot 1 of docs/photo-shot-list.md */
   .hero { position: relative; }
-  .hero .photo { aspect-ratio: 16 / 10; background: url('assets/photos/hero-latte.jpg') 70% center / cover; }
+  .hero .photo { aspect-ratio: 16 / 10; background: url('assets/photos/hero-cafe.jpg') 60% center / cover; }
   .hero .words { padding: 2rem 1.25rem 1.5rem; position: relative; }
-  .hero h1 { font-size: clamp(2.2rem, 5.4vw, 3.9rem); line-height: 1.02; letter-spacing: -.04em; margin: 0 0 1rem; }
+  .hero h1 { font-size: clamp(2.2rem, 5.4vw, 4.6rem); line-height: 1.02; letter-spacing: -.04em; margin: 0 0 1rem; }
   .hero h1 em { font-style: normal; color: var(--red); }
   .lead { font-size: 1.2rem; color: #333; max-width: 30rem; margin: 0 0 1.4rem; }
   .cta { display: flex; gap: .7rem; max-width: 30rem; }
@@ -35,11 +37,13 @@
   .chips li { list-style: none; }
   .chips li + li::before { content: "·"; margin: 0 .6rem; color: #888; }
   @media (min-width: 52rem) {
-    .hero { min-height: 36rem; display: flex; align-items: center; }
+    .hero { min-height: min(44rem, 82vh); display: flex; align-items: center; }
+    /* white fade on the left keeps the words readable over a busy photo */
     .hero .photo { position: absolute; inset: 0; margin: 0; border-radius: 0; aspect-ratio: auto;
-      background: linear-gradient(90deg, #fff 0%, rgba(255,255,255,.94) 38%, rgba(255,255,255,0) 66%), url('assets/photos/hero-latte.jpg') right center / cover; }
-    .hero .words { padding: 3rem 0; max-width: 68rem; margin: 0 auto; width: 100%; padding-left: 1.25rem; padding-right: 1.25rem; box-sizing: border-box; }
-    .hero .words > * { max-width: 32rem; }
+      background: linear-gradient(90deg, #fff 0%, rgba(255,255,255,.96) 34%, rgba(255,255,255,.75) 48%, rgba(255,255,255,0) 72%), url('assets/photos/hero-cafe.jpg') right center / cover; }
+    .hero .words { padding: 4rem 0; max-width: 76rem; margin: 0 auto; width: 100%; padding-left: 1.25rem; padding-right: 1.25rem; box-sizing: border-box; }
+    .hero .words > * { max-width: 36rem; }
+    .lead, .cta { max-width: 34rem; }
   }
 
   .types { background: #f7f5f2; padding: 1.2rem 1rem; text-align: center; font-weight: 700; color: #333; }
@@ -53,7 +57,7 @@
   .row h2 { font-size: clamp(1.6rem, 3.2vw, 2.3rem); letter-spacing: -.03em; line-height: 1.08; margin: .2rem 0 .8rem; }
   .row p { font-size: 1.08rem; color: #444; margin: 0 0 .6rem; }
   /* our card drawn on the phone screen in the photo (stand-in for shot 2) */
-  .onscreen { position: absolute; left: 36.2%; top: 22.9%; width: 23.2%; height: 57.8%; background: #000; overflow: hidden; padding-top: 4%; box-sizing: border-box; }
+  .onscreen { position: absolute; left: 35.8%; top: 22.5%; width: 24%; height: 58.6%; background: #000; overflow: hidden; padding-top: 4%; box-sizing: border-box; }
   .onscreen .ipass { width: 22rem; max-width: none; transform-origin: top left; transform: scale(var(--s, .3)); margin-left: 6%; box-shadow: none; }
 
   .biz { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; }
@@ -135,6 +139,27 @@
   details p { color: #333; }
   footer { border-top: 1px solid var(--line); margin-top: 3rem; padding-top: 1rem; display: flex; flex-wrap: wrap; gap: .5rem; justify-content: space-between; align-items: center; color: var(--grey); font-size: .85rem; }
   footer a { color: inherit; }
+  /* laptops: bigger type and photos so the page fills the screen like it does on a phone */
+  @media (min-width: 64rem) {
+    body { font-size: 18px; }
+    .lead { font-size: 1.3rem; }
+    section { margin: 6.5rem 0; }
+    section > h2, .row h2 { font-size: 2.7rem; }
+    .eyebrow { font-size: .85rem; }
+    .types { padding: 1.8rem 1rem; font-size: 1.2rem; }
+    .types small { font-size: .9rem; }
+    .types span { margin: .1rem 1.2rem; }
+    .row { gap: 5rem; }
+    .row p { font-size: 1.15rem; }
+    .step .art { height: 16rem; }
+    .step .art > * { transform: scale(1.2); }
+    .step .art > .mini-poster { transform: scale(1.2) rotate(-3deg); }
+    .step h3 { font-size: 1.25rem; }
+    .biz { gap: 1.4rem; }
+    .price { padding: 2rem 1.8rem; }
+    .final { padding: 4rem 2rem; }
+    .final h2 { font-size: 2.7rem; }
+  }
   @media (max-width: 30rem) {
     .topbar nav .hide-s { display: none; }
     .cta { flex-direction: column; gap: .5rem; }
@@ -152,7 +177,7 @@
 </header>
 
 <div class="hero bleed">
-  <div class="photo" role="img" aria-label="Latte art being poured into a cup"></div>
+  <div class="photo" role="img" aria-label="A café counter with a barista at work"></div>
   <div class="words">
     <h1>Turn first visits into <em>regulars.</em></h1>
     <p class="lead">A stamp card that lives in your customers' Apple Wallet or Google Wallet. For cafés, barbers, bakeries, salons and any shop with regulars.</p>
@@ -301,7 +326,7 @@
   <a href="start.html"><button>Start your free month</button></a>
 </section>
 
-<p class="hint" style="margin-top:2rem">Photos: Unsplash (phoebe lynch, Markus Winkler, Claudio Schwarz, delfina pan, Anh Tran, Buddy AN, Giorgio Trovato).</p>
+<p class="hint" style="margin-top:2rem">Photos: Unsplash (Nafinia Putra, Markus Winkler, Claudio Schwarz, delfina pan, Anh Tran, Buddy AN, Giorgio Trovato).</p>
 <footer>
   <span>© Comeagain</span>
   <span><a href="help.html">Help</a> · <a href="#pricing">Pricing</a> · <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="https://github.com/vishweshhampali/ULI">Open source</a> · <a href="admin.html">Admin</a></span>
