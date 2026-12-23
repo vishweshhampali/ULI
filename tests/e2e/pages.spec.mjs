@@ -477,6 +477,13 @@ test.describe('business owner page', () => {
     expect(q.get('nonce')).toMatch(/^[0-9a-f]{32}$/);
   });
 
+  test('sign-in page shows the three set-up steps and a sample card', async ({ page }) => {
+    await page.goto('/start.html');
+    await expect(page.locator('.howto li')).toHaveCount(3);
+    await expect(page.locator('#sampleCard .ipass')).toContainText('Rise Bakery');
+    await expect(page.locator('#sampleCard .ipass')).toContainText('3 more stamps for');
+  });
+
   test('ignores a token that did not come from our own sign-in request', async ({ page }) => {
     const requests = await mockApi(page, () => ({ ok: true, email: 'x@y', cafes: [] }));
     await page.goto('/start.html#id_token=FORGED&state=guess');
@@ -510,12 +517,19 @@ test.describe('business owner page', () => {
     await expect(page.locator('#msg')).toContainText('describe the reward');
     await page.getByLabel('The reward').fill('Free coffee');
     await page.getByRole('button', { name: '8', exact: true }).click();
+    // The iPhone card preview beside the form follows the typing.
+    const ipass = page.locator('#setupPreview .ipass');
+    await expect(ipass).toContainText('Corner Café');
+    await expect(ipass).toContainText('5 more stamps for');
+    await expect(ipass).toContainText('Free coffee');
     await page.getByRole('button', { name: 'Next: your card' }).click();
 
-    // Step 2: colour changes the live preview.
+    // Step 2: colour changes the live preview, on iPhone and on Android.
     await expect(page.getByText('Step 2 of 4')).toBeVisible();
     await page.getByRole('button', { name: 'Colour #1d4e89' }).click();
-    const preview = page.locator('#step2 .pass');
+    await expect(ipass).toHaveCSS('background-color', 'rgb(29, 78, 137)');
+    await page.locator('#setupPreview').getByRole('button', { name: 'Android' }).click();
+    const preview = page.locator('#setupPreview .pass');
     await expect(preview).toHaveCSS('background-color', 'rgb(29, 78, 137)');
     await expect(preview.locator('.pass-title')).toHaveText('Corner Café stamp card');
     await expect(preview).toContainText('Free coffee');
@@ -525,6 +539,7 @@ test.describe('business owner page', () => {
 
     // Step 3: the owner tries their own card, and can stamp it from here.
     await expect(page.getByText('Step 3 of 4')).toBeVisible();
+    await expect(page.locator('#setupPreview')).toBeHidden();
     await expect(page.locator('#tryStamp')).toHaveAttribute('href', 'http://localhost:4173/stamp.html?cafe=corner-cafe-ab12c');
     await expect(page.locator('#tryQr svg')).toBeVisible();
     await expect(page.locator('#tryLink')).toHaveAttribute('href', 'http://localhost:4173/join.html?c=corner-cafe-ab12c');

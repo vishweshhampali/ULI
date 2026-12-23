@@ -21,6 +21,35 @@
   .checks button { width: auto; margin: 0; padding: .45rem .8rem; font-size: .85rem; }
   .onephone { margin: 1rem 0; }
   .onephone summary { font-weight: 700; cursor: pointer; }
+
+  /* sign-in: what happens next, with a sample card beside it */
+  .signin-grid { display: grid; gap: 2rem; }
+  .signin-grid h1 { font-size: clamp(1.9rem, 4vw, 2.8rem); line-height: 1.05; letter-spacing: -.03em; margin: .6rem 0 .7rem; }
+  .signin-grid .lead { font-size: 1.1rem; color: #333; margin: 0 0 1.2rem; }
+  .howto { padding: 0; margin: 0 0 1.4rem; counter-reset: s; }
+  .howto li { list-style: none; counter-increment: s; display: grid; grid-template-columns: 2rem 1fr; gap: .2rem .7rem; padding: .7rem 0; border-top: 1px solid var(--line); }
+  .howto li::before { content: counter(s); grid-row: span 2; width: 1.8rem; height: 1.8rem; border-radius: 50%; background: var(--black); color: #fff; font-weight: 800; font-size: .9rem; display: grid; place-items: center; }
+  .howto b { display: block; }
+  .howto span { color: var(--grey); font-size: .95rem; }
+  .sample { background: #f7f5f2; border-radius: 1.4rem; padding: 1.6rem 1.2rem; text-align: center; }
+  .sample .ipass { max-width: 19rem; text-align: left; }
+  .sample p { margin: 1rem 0 0; color: var(--grey); font-size: .9rem; }
+
+  /* set-up: live card preview (beside the form on wide screens, under it on phones) */
+  .setup-grid { display: grid; gap: 1.5rem; }
+  #setupPreview { background: #f7f5f2; border-radius: 1.4rem; padding: 1rem 1rem 1.4rem; }
+  #setupPreview .pass, #setupPreview .ipass { max-width: 19rem; margin: .8rem auto 0; }
+  #setupPreview .cap { text-align: center; color: var(--grey); font-size: .85rem; margin: 0; }
+  .seg { display: flex; justify-content: center; gap: .3rem; margin-top: .6rem; }
+  .seg button { width: auto; margin: 0; padding: .4rem 1rem; font-size: .85rem; background: #fff; color: var(--ink); border: 2px solid #d4d4d4; border-radius: 999px; }
+  .seg button[aria-pressed="true"] { background: var(--black); color: #fff; border-color: var(--black); }
+  @media (min-width: 56rem) {
+    body[data-view="signin"], body[data-view="setup"] { max-width: 64rem; padding-left: 1.5rem; padding-right: 1.5rem; }
+    .signin-grid { grid-template-columns: 1.1fr 1fr; gap: 4rem; align-items: center; margin-top: 2rem; }
+    .setup-grid { grid-template-columns: minmax(0, 1fr) 22rem; gap: 3.5rem; align-items: start; }
+    #setupPreview { position: sticky; top: 1rem; }
+    #setup .steps { max-width: calc(100% - 25.5rem); }
+  }
 </style>
 </head>
 <body>
@@ -32,17 +61,32 @@
 
 <!-- ============ sign in ============ -->
 <section id="signin" class="hidden">
-  <h1>Sign in to Comeagain</h1>
-  <p>New here? Set up your business's stamp card in about two minutes. Been here before? Sign in to get to your dashboard.</p>
-  <p class="hint">No app for you or your customers, and your customers never sign up. You stay signed in on this device for 30 days.</p>
-  <a id="signinLink"><button class="big">Sign in with Google</button></a>
-  <p class="hint">We only learn your email address, so you can sign in again to manage your business.
-    By signing in you agree to the <a href="terms.html">terms for businesses</a>. <a href="privacy.html">Privacy</a></p>
+  <div class="signin-grid">
+    <div>
+      <h1>Your stamp card, ready in two minutes</h1>
+      <p class="lead">Sign in to set up your business, or to get back to your dashboard.</p>
+      <ol class="howto">
+        <li><b>Your business</b><span>Name, reward and how many stamps.</span></li>
+        <li><b>Your card</b><span>Colour and logo. You see the card as you go.</span></li>
+        <li><b>Your poster</b><span>Print it and put it by the till. Customers scan it to get the card.</span></li>
+      </ol>
+      <a id="signinLink"><button class="big">Sign in with Google</button></a>
+      <p class="hint">30 days free, no card details. You stay signed in on this device for 30 days.
+        We only learn your email address, so you can sign in again to manage your business.
+        By signing in you agree to the <a href="terms.html">terms for businesses</a>. <a href="privacy.html">Privacy</a></p>
+    </div>
+    <div class="sample">
+      <div id="sampleCard"></div>
+      <p>How a card looks in your customers' wallet</p>
+    </div>
+  </div>
 </section>
 
 <!-- ============ set-up wizard ============ -->
 <section id="setup" class="hidden">
   <ol class="steps steps-wrap"><li></li><li></li><li></li><li></li></ol>
+  <div class="setup-grid">
+  <div class="setup-main">
 
   <div id="step1" class="hidden">
     <p class="step-label">Step 1 of 4</p>
@@ -56,8 +100,6 @@
     <p class="step-label">Step 2 of 4</p>
     <h1>Your card</h1>
     <div class="look"></div>
-    <p class="hint">How it looks in your customers' wallet:</p>
-    <div class="preview"></div>
     <button id="create" type="button">Create my stamp card</button>
     <button id="backTo1" type="button" class="secondary">Back</button>
   </div>
@@ -93,6 +135,16 @@
     <a id="cardsLink" target="_blank"><button type="button" class="secondary">Or table cards, 4 per page (print or PDF)</button></a>
     <p class="hint">No printer? Download the PDF and send it to any print shop.</p>
     <button id="finish" type="button" class="dark">Go to my dashboard</button>
+  </div>
+  </div>
+  <aside id="setupPreview" aria-label="Card preview">
+    <p class="cap">Your card, as you type</p>
+    <div class="seg" role="group" aria-label="Phone">
+      <button type="button" data-kind="apple" aria-pressed="true">iPhone</button>
+      <button type="button" data-kind="google" aria-pressed="false">Android</button>
+    </div>
+    <div class="previewBox"></div>
+  </aside>
   </div>
 </section>
 
@@ -271,7 +323,7 @@
 import { call } from './api.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
 import qrcode from './vendor/qrcode.mjs';
-import { COLORS, DEFAULT_COLOR, renderPass, logoFromFile } from './brand.js';
+import { COLORS, DEFAULT_COLOR, renderPass, renderIphonePass, logoFromFile } from './brand.js';
 
 const $ = (id) => document.getElementById(id);
 const here = new URL('.', location.href).href;
@@ -308,7 +360,7 @@ function say(text, ok = false) {
 }
 const clearMsg = () => $('msg').classList.add('hidden');
 const views = ['signin', 'setup', 'dash'];
-const showView = (v) => { views.forEach((x) => $(x).classList.toggle('hidden', x !== v)); clearMsg(); window.scrollTo(0, 0); };
+const showView = (v) => { views.forEach((x) => $(x).classList.toggle('hidden', x !== v)); document.body.dataset.view = v; clearMsg(); window.scrollTo(0, 0); };
 
 // ---------- sign-in ----------
 // Google sign-in (a plain OAuth redirect; the ID token comes back in the URL fragment) is
@@ -337,6 +389,7 @@ function showSignIn() {
   $('signinLink').href = `https://accounts.google.com/o/oauth2/v2/auth?${q}`;
   $('email').textContent = '';
   $('signout').classList.add('hidden');
+  renderIphonePass($('sampleCard'), { name: 'Rise Bakery', reward: 'A free loaf', target: 8, color: '#1e6b52' }, 5);
   showView('signin');
 }
 
@@ -467,15 +520,27 @@ const isDone = (cafeId, what) => localStorage.getItem(`setup:${what}:${cafeId}`)
 
 // ---------- set-up wizard ----------
 let draft, created;
+// Live card preview beside the form; iPhone or Android, as the owner picks.
+let previewKind = 'apple';
+function showPreview(d) {
+  const box = $('setupPreview').querySelector('.previewBox');
+  if (previewKind === 'apple') renderIphonePass(box, d, 3); else renderPass(box, d, 3);
+}
+$('setupPreview').querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => {
+  previewKind = b.dataset.kind;
+  $('setupPreview').querySelectorAll('.seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  if (draft) showPreview(draft);
+}));
 function step(n) {
   for (let i = 1; i <= 4; i++) $(`step${i}`).classList.toggle('hidden', i !== n);
+  $('setupPreview').classList.toggle('hidden', n > 2);
   document.querySelectorAll('#setup .steps li').forEach((li, i) => li.classList.toggle('on', i < n));
   clearMsg();
   window.scrollTo(0, 0);
 }
 function startSetup(canCancel) {
   draft = { name: '', reward: '', target: 9, color: DEFAULT_COLOR, logoUrl: null, logo: null };
-  const preview = () => renderPass($('step2').querySelector('.preview'), draft);
+  const preview = () => showPreview(draft);
   bindBasics($('step1').querySelector('.basics'), draft, preview);
   bindLook($('step2').querySelector('.look'), draft, preview);
   preview();
@@ -486,7 +551,7 @@ function startSetup(canCancel) {
 $('toStep2').addEventListener('click', () => {
   const err = checkBasics(draft);
   if (err) { say(ERRORS[err]); return; }
-  renderPass($('step2').querySelector('.preview'), draft);
+  showPreview(draft);
   step(2);
 });
 $('backTo1').addEventListener('click', () => step(1));
