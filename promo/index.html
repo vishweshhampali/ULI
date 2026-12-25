@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1920, height=1080">
+<!-- Comeagain promo, 24 seconds, 1920x1080. Made with HyperFrames: npm run assets, then npm run preview / npm run render. -->
+<script src="./assets/gsap.min.js"></script>
+<script src="./assets/qr.js"></script>
+<style>
+  :root { --red: #c0392b; --black: #0b0b0b; --grey: #5c5c5c; --soft: #f7f5f2; --card: #1e6b52; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; color: #111; }
+  #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #fff; }
+  .clip { position: absolute; inset: 0; overflow: hidden; }
+  h1, h2 { font-weight: 900; letter-spacing: -.04em; line-height: 1.02; margin: 0; }
+  em { font-style: normal; color: var(--red); }
+  .words { position: absolute; left: 150px; top: 50%; transform: translateY(-50%); width: 800px; }
+  .words h2 { font-size: 104px; }
+  .words p { font-size: 40px; line-height: 1.35; color: #444; margin: 30px 0 0; }
+  .logo { position: absolute; left: 150px; top: 70px; display: flex; align-items: center; gap: 16px; font-weight: 900; font-size: 46px; letter-spacing: -.03em; }
+  .logo img { width: 58px; height: 58px; }
+
+  /* 1: hero */
+  #s1 { z-index: 1; }
+  #s1 .bg { position: absolute; inset: 0; background: url('./assets/hero-cafe.jpg') right center / cover; transform-origin: 70% 50%; }
+  #s1 .fade { position: absolute; inset: 0; background: linear-gradient(90deg, #fff 0%, rgba(255,255,255,.96) 36%, rgba(255,255,255,.7) 52%, rgba(255,255,255,0) 74%); }
+  #s1 h1 { font-size: 136px; }
+  #s1 h1 span { display: block; }
+  #s1 .words { width: 900px; }
+
+  /* the real card (same styles as web/style.css .ipass, sized in em so it scales) */
+  .ipass { position: absolute; border-radius: .9em; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,.18); padding-bottom: 1em; background: var(--card); color: #fff; }
+  .ipass-head { display: flex; align-items: center; gap: .55em; padding: .7em .8em .4em; }
+  .ipass-logo { width: 2.1em; height: 2.1em; border-radius: .35em; background: rgba(255,255,255,.92); color: #222; display: grid; place-items: center; font-weight: 800; flex: none; }
+  .ipass-name { font-weight: 600; font-size: 1.05em; flex: 1; }
+  .ipass-count { text-align: right; }
+  .ipass-label { font-size: .68em; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; opacity: .9; }
+  .ipass-big { font-size: 1.35em; line-height: 1.1; position: relative; height: 1.5em; width: 3.2em; margin-left: auto; }
+  .stack { position: relative; }
+  .stack > * { position: absolute; left: 0; top: 0; opacity: 0; }
+  .ipass-big span { right: 0; left: auto; white-space: nowrap; }
+  .ipass-strip { position: relative; width: 100%; aspect-ratio: 375 / 123; }
+  .ipass-strip img { width: 100%; height: 100%; object-fit: cover; }
+  .ipass-line { padding: .5em .8em 0; }
+  .ipass-line .stack { height: 1em; }
+  .ipass-line .stack span { white-space: nowrap; }
+  .ipass-reward { font-size: 1.35em; line-height: 1.2; }
+  .ipass-qr { background: #fff; color: #333; border-radius: .5em; width: 8.5em; margin: 1em auto 0; padding: .55em; text-align: center; }
+  .qrsvg svg { display: block; width: 100%; height: auto; }
+  .ipass-code { font: 600 .8em ui-monospace, monospace; margin-top: .3em; }
+
+  /* the poster (also drawn again inside the phone camera) */
+  .poster { width: 600px; padding: 50px 50px 40px; background: #fff; text-align: center; }
+  .poster b { display: block; font-size: 62px; letter-spacing: -.02em; line-height: 1.1; }
+  .poster .sub { display: block; font-size: 32px; color: var(--grey); margin: 10px 0 34px; }
+  .poster .qr { width: 330px; margin: 0 auto; }
+  .poster small { display: block; font-size: 30px; font-weight: 700; margin-top: 30px; }
+  .poster .by { font-size: 20px; color: #999; font-weight: 400; margin-top: 12px; }
+
+  /* 2: scan the poster */
+  #s2 { background: var(--soft); z-index: 2; }
+  #s2 .words { width: 720px; }
+  #s2 > .poster { position: absolute; left: 1110px; top: 130px; box-shadow: 0 30px 60px rgba(0,0,0,.12); transform: rotate(-3deg); }
+  .phone { position: absolute; left: 1190px; top: 110px; width: 440px; height: 900px; border-radius: 68px; background: #0b0b0b; padding: 18px; box-shadow: 0 50px 100px rgba(0,0,0,.35); }
+  .phone .screen { position: relative; width: 100%; height: 100%; border-radius: 52px; background: #f2f2f2; overflow: hidden; font-size: 21px; }
+  .phone .notch { position: absolute; top: 14px; left: 50%; width: 120px; height: 34px; margin-left: -60px; border-radius: 20px; background: #0b0b0b; z-index: 5; }
+  /* camera view: the poster seen through the phone, QR in the clear square, the rest shaded */
+  .camera { position: absolute; inset: 0; background: #8a8a86; }
+  .camera .poster { position: absolute; left: 50%; margin-left: -300px; top: 62px; transform-origin: 300px 340px; }
+  .camera .frame { position: absolute; left: 32px; top: 262px; width: 340px; height: 340px; border-radius: 30px; box-shadow: 0 0 0 1200px rgba(0,0,0,.6); }
+  .camera .corners { position: absolute; left: 32px; top: 262px; width: 340px; height: 340px; border: 6px solid #ffd60a; border-radius: 30px; }
+  .camera .tip { position: absolute; left: 50%; top: 740px; transform: translateX(-50%); background: rgba(0,0,0,.75); color: #fff; font-size: 24px; font-weight: 600; padding: 10px 24px; border-radius: 999px; white-space: nowrap; }
+  .wallet { position: absolute; inset: 0; background: #f2f2f2; }
+  .wallet-top { position: absolute; top: 70px; left: 28px; font-size: 34px; font-weight: 800; letter-spacing: -.02em; }
+  .wallet .ipass { left: 16px; right: 16px; top: 130px; font-size: 18.5px; }
+  .banner { position: absolute; left: 18px; right: 18px; bottom: 34px; display: flex; align-items: center; gap: 14px; background: #fff; border-radius: 24px; padding: 18px 20px; box-shadow: 0 12px 30px rgba(0,0,0,.18); font-size: 25px; font-weight: 800; }
+  .banner i { width: 46px; height: 46px; border-radius: 50%; background: #1e7d4f; color: #fff; display: grid; place-items: center; font-style: normal; font-size: 26px; flex: none; }
+  .banner span { display: block; font-size: 19px; font-weight: 600; color: var(--grey); }
+
+  /* 3: stamp at the till, then the reward */
+  #s3 { background: #fff; z-index: 3; }
+  #s3 .words { width: 900px; }
+  #s3 .ipass { left: 1130px; top: 130px; width: 620px; font-size: 28px; border-radius: 30px; box-shadow: 0 40px 90px rgba(0,0,0,.25); }
+  .toast { position: absolute; left: 880px; top: 780px; display: flex; align-items: center; gap: 18px; background: #fff; border-radius: 26px; padding: 22px 30px; box-shadow: 0 20px 50px rgba(0,0,0,.14); font-size: 30px; font-weight: 800; }
+  .toast i { width: 56px; height: 56px; border-radius: 50%; background: #1e7d4f; color: #fff; display: grid; place-items: center; font-style: normal; font-size: 32px; }
+  .toast span { display: block; font-size: 22px; font-weight: 600; color: var(--grey); }
+  .burst { position: absolute; left: 1440px; top: 520px; width: 0; height: 0; }
+  .burst b { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; opacity: 0; }
+  .textB { opacity: 0; }
+  .ready { position: absolute; left: 1440px; top: 36px; background: var(--red); color: #fff; font-size: 38px; font-weight: 800; padding: 16px 40px; border-radius: 999px; opacity: 0; white-space: nowrap; box-shadow: 0 16px 36px rgba(192,57,43,.35); }
+
+  /* 4: any business */
+  #s5 { background: var(--soft); z-index: 4; }
+  #s5 h2 { position: absolute; left: 0; right: 0; top: 100px; text-align: center; font-size: 92px; }
+  .tiles { position: absolute; left: 150px; right: 150px; top: 290px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 36px; }
+  .tile .pic { height: 520px; border-radius: 32px; background: #ddd center / cover; }
+  .tile b { display: block; font-size: 34px; margin-top: 18px; }
+  .tile span { display: block; font-size: 28px; color: var(--grey); }
+
+  /* 5: end card */
+  #s6 { background: var(--black); color: #fff; z-index: 5; display: grid; place-items: center; text-align: center; }
+  #s6 .logo { position: static; justify-content: center; color: #fff; margin-bottom: 50px; font-size: 64px; }
+  #s6 .logo img { width: 80px; height: 80px; }
+  #s6 h2 { font-size: 112px; }
+  #s6 .cta { display: inline-block; margin-top: 60px; background: var(--red); color: #fff; font-size: 44px; font-weight: 800; padding: 30px 70px; border-radius: 22px; }
+  #s6 p { font-size: 32px; color: #bbb; margin: 34px 0 0; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="promo" data-start="0" data-duration="24" data-fps="30" data-width="1920" data-height="1080">
+
+  <!-- 1. Hero: the café cover photo and the headline -->
+  <section id="s1" class="clip" data-start="0" data-duration="4.8" data-track-index="1">
+    <div class="bg"></div>
+    <div class="fade"></div>
+    <div class="logo"><img src="./assets/mark.svg" alt="">Comeagain</div>
+    <div class="words">
+      <h1><span class="l1">Turn first visits</span><span class="l2">into <em>regulars.</em></span></h1>
+      <p class="s1sub">A stamp card in your customers' phone wallet.<br>For cafés, barbers, bakeries and salons.</p>
+    </div>
+  </section>
+
+  <!-- 2. The phone comes over the poster, scans the QR, and the card lands in the wallet -->
+  <section id="s2" class="clip" data-start="4.4" data-duration="6" data-track-index="2">
+    <div class="words">
+      <h2>One scan and the card is theirs.</h2>
+      <p>No app. No sign-up. No phone number.</p>
+    </div>
+    <div class="poster posterTpl">
+      <b>Rise Bakery</b>
+      <span class="sub">Collect 8 stamps, get a free loaf</span>
+      <div class="qr qrsvg"></div>
+      <small>Scan to add to your wallet</small>
+      <small class="by">Powered by Comeagain</small>
+    </div>
+    <div class="phone">
+      <div class="screen">
+        <div class="notch"></div>
+        <div class="camera">
+          <div class="camPoster"></div>
+          <div class="frame"></div>
+          <div class="corners"></div>
+          <div class="tip">Scanning…</div>
+        </div>
+        <div class="wallet">
+          <div class="wallet-top">Wallet</div>
+          <div class="ipass s2card">
+            <div class="ipass-head"><div class="ipass-logo">R</div><div class="ipass-name">Rise Bakery</div>
+              <div class="ipass-count"><div class="ipass-label">Stamps</div><div class="ipass-big">0 / 8</div></div></div>
+            <div class="ipass-strip"><img src="./assets/strip/8-0.png" alt=""></div>
+            <div class="ipass-line"><div class="ipass-label">8 more stamps for</div><div class="ipass-reward">A free loaf</div></div>
+            <div class="ipass-qr"><div class="qrsvg"></div><div class="ipass-code">ABCD-EFGH</div></div>
+          </div>
+          <div class="banner"><i>✓</i><div>Added to Apple Wallet<span>Rise Bakery stamp card</span></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Stamped at the till, three more visits, then the reward -->
+  <section id="s3" class="clip" data-start="10" data-duration="6.6" data-track-index="3">
+    <div class="words textA">
+      <h2>Scan or enter the code to stamp.</h2>
+      <p>Using any phone's browser. Nothing to install.</p>
+    </div>
+    <div class="words textB">
+      <h2>The last visit<br>is on you.</h2>
+      <p>Treat your regulars with a reward. And they keep coming back.</p>
+    </div>
+    <div class="ipass s3card">
+      <div class="ipass-head"><div class="ipass-logo">R</div><div class="ipass-name">Rise Bakery</div>
+        <div class="ipass-count"><div class="ipass-label">Stamps</div>
+          <div class="ipass-big stack counts"></div></div></div>
+      <div class="ipass-strip stack strips"></div>
+      <div class="ipass-line"><div class="stack ipass-label lefts"></div><div class="ipass-reward">A free loaf</div></div>
+      <div class="ipass-qr"><div class="qrsvg"></div><div class="ipass-code">ABCD-EFGH</div></div>
+    </div>
+    <div class="toast"><i>✓</i><div>Stamp added<span>Rise Bakery</span></div></div>
+    <div class="burst"></div>
+    <div class="ready">Reward ready!</div>
+  </section>
+
+  <!-- 4. Any local business (photos: Unsplash, see README) -->
+  <section id="s5" class="clip" data-start="16.4" data-duration="3.8" data-track-index="4">
+    <h2>Made for local businesses.</h2>
+    <div class="tiles">
+      <div class="tile"><div class="pic" style="background-image:url('./assets/biz-barber.jpg')"></div><b>Barber</b><span>6th cut half price</span></div>
+      <div class="tile"><div class="pic" style="background-image:url('./assets/biz-bakery.jpg')"></div><b>Bakery</b><span>Free loaf after 8</span></div>
+      <div class="tile"><div class="pic" style="background-image:url('./assets/biz-salon.jpg');background-position:62% center"></div><b>Hair salon</b><span>Free blow-dry after 5</span></div>
+      <div class="tile"><div class="pic" style="background-image:url('./assets/biz-florist.jpg');background-position:58% center"></div><b>Florist</b><span>10th bunch free</span></div>
+    </div>
+  </section>
+
+  <!-- 5. End card -->
+  <section id="s6" class="clip" data-start="20" data-duration="4" data-track-index="5">
+    <div>
+      <div class="logo"><img src="./assets/mark.svg" alt="">Comeagain</div>
+      <h2>Turn first visits into <em>regulars.</em></h2>
+      <div class="cta">Start your free month</div>
+      <p>30 days free · Any device · No app</p>
+    </div>
+  </section>
+</div>
+
+<script>
+  // The QR code (drawn by make-assets.mjs with the site's own library) goes everywhere a QR is shown.
+  document.querySelectorAll('.qrsvg').forEach((el) => { el.innerHTML = window.QR_SVG; });
+  // The phone camera sees the same poster.
+  const cam = document.querySelector('.posterTpl').cloneNode(true);
+  cam.classList.remove('posterTpl');
+  document.querySelector('.camPoster').replaceWith(cam);
+
+  // Stacked states of the stamped card (count, strip, "N more stamps for") for 5 to 8 stamps.
+  const card = document.querySelector('.s3card');
+  for (let n = 5; n <= 8; n++) {
+    const c = document.createElement('span'); c.textContent = `${n} / 8`; c.className = `c${n}`;
+    card.querySelector('.counts').append(c);
+    const img = document.createElement('img'); img.src = `./assets/strip/8-${n}.png`; img.alt = ''; img.className = `c${n}`;
+    img.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover';
+    card.querySelector('.strips').append(img);
+    const l = document.createElement('span'); l.className = `c${n}`;
+    l.textContent = n === 8 ? 'Reward ready!' : `${8 - n} more stamp${8 - n === 1 ? '' : 's'} for`;
+    card.querySelector('.lefts').append(l);
+  }
+  // Burst dots for the reward (fixed positions, so every render is the same).
+  const burst = document.querySelector('.burst');
+  const colours = ['#c0392b', '#1e6b52', '#f2b134', '#1d4e89', '#c0532b', '#7a2e4d'];
+  for (let i = 0; i < 14; i++) {
+    const b = document.createElement('b');
+    b.style.background = colours[i % colours.length];
+    burst.append(b);
+  }
+
+  const tl = gsap.timeline({ paused: true });
+  const up = { y: 50, opacity: 0 }, show = { y: 0, opacity: 1, duration: .7, ease: 'power3.out' };
+
+  // 1. Hero
+  tl.fromTo('#s1 .bg', { scale: 1.12 }, { scale: 1, duration: 4.8, ease: 'none' }, 0);
+  tl.fromTo('#s1 .logo', { opacity: 0 }, { opacity: 1, duration: .6 }, .1);
+  tl.fromTo('#s1 .l1', up, show, .3);
+  tl.fromTo('#s1 .l2', up, show, .7);
+  tl.fromTo('#s1 em', { color: '#111' }, { color: '#c0392b', duration: .5 }, 1.3);
+  tl.fromTo('#s1 .s1sub', up, show, 1.5);
+  tl.to('#s1 .words, #s1 .logo', { opacity: 0, duration: .3 }, 4.1);
+
+  // 2. Scan the poster: poster first, the phone comes over it, the QR is found, the card is added
+  tl.fromTo('#s2', { opacity: 0 }, { opacity: 1, duration: .4 }, 4.4);
+  tl.fromTo('#s2 .words > *', up, { ...show, stagger: .15 }, 4.6);
+  tl.fromTo('#s2 > .poster', { y: 80, opacity: 0, rotation: -3 }, { y: 0, opacity: 1, rotation: -3, duration: .8, ease: 'power3.out' }, 4.7);
+  tl.fromTo('#s2 .phone', { y: 1000 }, { y: 0, duration: 1, ease: 'power3.out' }, 5.6);
+  tl.fromTo('.camera .poster', { scale: 1.15, rotation: -3 }, { scale: 1, rotation: 0, duration: 1.2, ease: 'power2.out' }, 5.9);
+  tl.fromTo('.camera .corners', { scale: 1.2, opacity: 0 }, { scale: 1, opacity: 1, duration: .45, ease: 'back.out(2)' }, 6.9);
+  tl.to('.camera .corners', { borderColor: '#34c759', duration: .15 }, 7.5);
+  tl.fromTo('#s2 .wallet', { opacity: 0 }, { opacity: 1, duration: .25 }, 7.8);
+  tl.fromTo('#s2 .s2card', { y: -500 }, { y: 0, duration: .7, ease: 'back.out(1.3)' }, 7.85);
+  tl.fromTo('#s2 .banner', { y: 140, opacity: 0 }, { y: 0, opacity: 1, duration: .5, ease: 'back.out(1.6)' }, 8.5);
+  tl.to('#s2 .words, #s2 > .poster, #s2 .phone', { opacity: 0, duration: .3 }, 9.7);
+
+  // 3. Stamp at the till: 5 stamps already, then 6 and 7
+  tl.fromTo('#s3', { opacity: 0 }, { opacity: 1, duration: .4 }, 10);
+  tl.fromTo('#s3 .textA > *', up, { ...show, stagger: .15 }, 10.2);
+  tl.fromTo('#s3 .s3card', { x: 120, opacity: 0 }, { x: 0, opacity: 1, duration: .8, ease: 'power3.out' }, 10.1);
+  const state = (n, at) => {
+    tl.set('#s3 .stack > *', { opacity: 0 }, at);
+    tl.set(`#s3 .stack > .c${n}`, { opacity: 1 }, at);
+  };
+  state(5, 10);
+  for (const [n, at] of [[6, 11.3], [7, 12.2], [8, 13.5]]) {
+    state(n, at);
+    tl.fromTo('#s3 .s3card', { scale: 1.035 }, { scale: 1, duration: .35, ease: 'power2.out', immediateRender: false }, at);
+    tl.fromTo('#s3 .toast', { opacity: 0, x: 40, scale: .9 }, { opacity: 1, x: 0, scale: 1, duration: .25, ease: 'back.out(2)' }, at);
+    tl.to('#s3 .toast', { opacity: 0, duration: .2 }, at + .6);
+  }
+  // The reward
+  tl.to('#s3 .textA', { opacity: 0, y: -30, duration: .4 }, 12.9);
+  tl.fromTo('#s3 .textB', { opacity: 0 }, { opacity: 1, duration: .01 }, 13.2);
+  tl.fromTo('#s3 .textB > *', up, { ...show, stagger: .15 }, 13.2);
+  tl.fromTo('#s3 .s3card', { scale: 1.08 }, { scale: 1, duration: .7, ease: 'elastic.out(1, .5)', immediateRender: false }, 13.5);
+  tl.fromTo('#s3 .ready', { opacity: 0, y: 30, scale: .7, xPercent: -50 }, { opacity: 1, y: 0, scale: 1, xPercent: -50, duration: .5, ease: 'back.out(2.5)' }, 13.65);
+  document.querySelectorAll('.burst b').forEach((b, i) => {
+    const a = (i / 14) * Math.PI * 2, r = 330 + (i % 3) * 60;
+    tl.fromTo(b, { x: 0, y: 0, opacity: 1, scale: .4 }, { x: Math.cos(a) * r, y: Math.sin(a) * r, opacity: 0, scale: 1, duration: 1.2, ease: 'power2.out', immediateRender: false }, 13.5);
+  });
+  tl.to('#s3 .textB, #s3 .s3card, #s3 .ready', { opacity: 0, duration: .3 }, 16.1);
+
+  // 4. Any local business
+  tl.fromTo('#s5', { opacity: 0 }, { opacity: 1, duration: .4 }, 16.4);
+  tl.fromTo('#s5 h2', up, show, 16.6);
+  tl.fromTo('#s5 .tile', { y: 80, opacity: 0 }, { y: 0, opacity: 1, duration: .7, ease: 'power3.out', stagger: .18 }, 16.9);
+  tl.to('#s5 h2, #s5 .tiles', { opacity: 0, duration: .3 }, 19.7);
+
+  // 5. End card
+  tl.fromTo('#s6', { opacity: 0 }, { opacity: 1, duration: .5 }, 20);
+  tl.fromTo('#s6 .logo', up, show, 20.3);
+  tl.fromTo('#s6 h2', up, show, 20.6);
+  tl.fromTo('#s6 .cta', { scale: .85, opacity: 0 }, { scale: 1, opacity: 1, duration: .6, ease: 'back.out(2)' }, 21.2);
+  tl.fromTo('#s6 p', { opacity: 0 }, { opacity: 1, duration: .6 }, 21.7);
+
+  window.__timelines = window.__timelines || {};
+  window.__timelines.promo = tl;
+</script>
+</body>
+</html>
