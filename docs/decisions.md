@@ -338,3 +338,20 @@ Owner's decisions: off by default and switched on per business; Workers Free pla
 - **Trips:** a tap takes 2 (`tapContext`, `addTap`), the waiting list 2 (`cafeOfSession`, `tapWaiting`), and a scan check still 2 and a stamp still 4. Clearing the request is part of the stamp's batch, and only if the stamp was written.
 - `removecard` and `closecafe` delete requests too, and housekeeping deletes any older than 10 minutes.
 - **Domain move (later):** cookies stay on the old host. The old address must keep redirecting `join.html`, `tap.html` and `tap-link.html` with the query string kept, and customers relink from their card link (it moves with each pass's next update). The address style (`<shop>.<domain>` for customer pages) is decided then.
+
+## Contact details and a privacy and terms check (2026-12-26)
+- **Owner's decision:** the site names Vishwesh Hampali as the person who runs Comeagain, with vishweshhampali@gmail.com as the contact address. There's no postal address, at the owner's choice. The email appears in the home page footer and a short "Who runs Comeagain" section (no reviews, customers or numbers), and on the help, terms and privacy pages. The terms no longer send people to GitHub issues. `ADMIN_EMAILS` stays a secret: publishing a contact address doesn't change who can open the admin page (that needs the Google sign-in).
+- The privacy page was checked against what UK GDPR asks a privacy notice to say. Added:
+  - who the controller is, and the joint-controller role for Premium details
+  - why each kind of data is kept (the lawful basis)
+  - what's stored on the device (local storage and the tap cookie; no tracking)
+  - every right, with how to make a request by email using the card's 8-character code (we can't find a card any other way), and replies within one month
+  - transfers to US providers and the safeguards they use
+  - that no automated decisions are made
+- The terms gained:
+  - who the business deals with
+  - that Comeagain is the controller of card data on every plan
+  - 30 days' notice if the service ever stops
+  - a liability cap (fees paid in the last 12 months)
+  - that the law of England and Wales applies
+- This is a careful self-check, not legal advice. A solicitor should still read the privacy page and terms before businesses are charged.

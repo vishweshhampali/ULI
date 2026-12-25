@@ -1264,3 +1264,33 @@ test.describe('tap to stamp', () => {
     expect(requests.find((r) => r.action === 'stamp').tap).toBeUndefined();
   });
 });
+
+test.describe('contact and who runs Comeagain', () => {
+  const EMAIL = 'vishweshhampali@gmail.com';
+
+  test('home page: a short "Who runs Comeagain" section and a Contact link, with nothing invented', async ({ page }) => {
+    await page.goto('/index.html');
+    const who = page.locator('#who');
+    await expect(who).toContainText('Made and run by Vishwesh Hampali.');
+    await expect(who.locator(`a[href="mailto:${EMAIL}"]`)).toBeVisible();
+    await expect(page.locator(`footer a[href="mailto:${EMAIL}"]`)).toHaveText('Contact');
+  });
+
+  test('privacy page: who runs it, why data is kept, device storage, rights and how to make a request', async ({ page }) => {
+    await page.goto('/privacy.html');
+    await expect(page.locator('#who + p')).toContainText('Vishwesh Hampali');
+    for (const id of ['#why', '#device', '#rights', '#tap', '#premium']) await expect(page.locator(id)).toBeVisible();
+    await expect(page.locator(`a[href="mailto:${EMAIL}"]`).first()).toBeVisible();
+    await expect(page.getByText("We'll reply within one month.")).toBeVisible();
+    await expect(page.getByText('Last updated 26 December 2026', { exact: false })).toBeVisible();
+  });
+
+  test('terms and help: email instead of GitHub issues', async ({ page }) => {
+    await page.goto('/terms.html');
+    expect(await page.content()).not.toContain('/issues');
+    await expect(page.getByText('Comeagain is run by Vishwesh Hampali', { exact: false })).toBeVisible();
+    await expect(page.getByText('law of England and Wales', { exact: false })).toBeVisible();
+    await page.goto('/help.html');
+    await expect(page.locator(`#contact a[href="mailto:${EMAIL}"]`)).toBeVisible();
+  });
+});
