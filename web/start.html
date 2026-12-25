@@ -268,6 +268,24 @@
       <p class="hint"><strong>Don't lock the sticker.</strong> Leave it rewritable: the link holds this website's address,
         so if the address ever changes you'll need to write the new link to your stickers.</p>
     </div>
+    <div class="panel" id="tapPanel">
+      <h2>Tap to stamp (optional)</h2>
+      <p class="hint">Customers tap an NFC sticker at the till instead of showing their QR code. Their card appears on your
+        stamp page under <strong>Waiting at the till</strong>, and staff confirm as usual: a tap never adds a stamp by itself.
+        Customers turn it on when they join, or from the link on their card. Everyone else shows their QR code as now.</p>
+      <p id="tapState" class="hint"></p>
+      <button id="tapToggle" type="button" class="secondary">Turn on tap to stamp</button>
+      <div id="tapOnBox" class="hidden">
+        <p class="hint">Write this link to a second sticker, for the till. It's not the join sticker: keep the two apart.</p>
+        <div id="tapLink" class="linkbox"></div>
+        <button id="copyTap" type="button" class="secondary">Copy link</button>
+        <button id="tapWrite" type="button" class="hidden">Write to till sticker</button>
+        <p id="tapMsg" class="hint" role="status"></p>
+        <p class="hint">Lost the sticker, or someone copied the link? A new link makes old till stickers stop working.
+          Then write the new link to your sticker.</p>
+        <button id="tapNew" type="button" class="secondary">New sticker link</button>
+      </div>
+    </div>
   </div>
 
   <div data-panel="customers" class="hidden narrow">
@@ -388,6 +406,7 @@ const ERRORS = {
   subscription_needed: "Your free trial has ended, so this business isn't taking new cards or stamps. See the Plan tab.",
   trial_over: 'Your trial has ended. To change plan, reply to our payment email.',
   premium_only: 'This is part of Premium.',
+  tap_unavailable: "Tap to stamp isn't switched on for this service yet. Please try again later.",
   bad_message: 'Please write a title (2 to 40 characters) and a message (2 to 200 characters).',
   message_limit: 'You have sent 2 messages this week. You can send more next week.',
   no_recipients: 'No customers have asked for offers yet.',
@@ -663,19 +682,20 @@ function toCsv(cards) {
 // The join link, built from this site's own address (never a fixed one), as on the poster's QR code.
 const joinUrl = () => `${here}join.html?c=${encodeURIComponent(current.id)}`;
 
-$('copyJoin').addEventListener('click', async () => {
+async function copyLink(url, box, msg) {
   try {
-    await navigator.clipboard.writeText(joinUrl());
-    $('copyMsg').textContent = 'Copied.';
+    await navigator.clipboard.writeText(url);
+    msg.textContent = 'Copied.';
   } catch {
     // No clipboard access: select the link so it can be copied by hand.
-    getSelection().selectAllChildren($('joinLink'));
-    $('copyMsg').textContent = 'Couldn\'t copy. The link is selected: copy it by hand.';
+    getSelection().selectAllChildren(box);
+    msg.textContent = 'Couldn\'t copy. The link is selected: copy it by hand.';
   }
-});
+}
+$('copyJoin').addEventListener('click', () => copyLink(joinUrl(), $('joinLink'), $('copyMsg')));
 
 // Chrome on Android can write the sticker itself (Web NFC). Other browsers use an app, as the steps say.
-$('nfcWrite').classList.toggle('hidden', !('NDEFReader' in window));
+for (const b of ['nfcWrite', 'tapWrite']) $(b).classList.toggle('hidden', !('NDEFReader' in window));
 const NFC_ERRORS = {
   NotAllowedError: 'NFC was refused. Allow NFC for this site in Chrome (tap the icon by the address), check NFC is on in your phone\'s settings, then try again.',
   NotSupportedError: 'This phone can\'t write NFC stickers here. Use an NFC app instead (steps above).',
@@ -684,22 +704,55 @@ const NFC_ERRORS = {
   NoModificationAllowedError: 'This sticker is locked, so it can\'t be changed. Use a new sticker.',
   AbortError: 'No sticker found. Tap Write to sticker and hold one to the back of your phone.',
 };
-$('nfcWrite').addEventListener('click', async () => {
-  const btn = $('nfcWrite');
+async function writeSticker(url, btn, msg) {
   btn.disabled = true;
-  $('nfcMsg').textContent = 'Hold a sticker to the back of your phone…';
+  msg.textContent = 'Hold a sticker to the back of your phone…';
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 60000);
   try {
     // Written as a plain web link and left unlocked (no makeReadOnly), so it can be rewritten later.
-    await new NDEFReader().write({ records: [{ recordType: 'url', data: joinUrl() }] }, { overwrite: true, signal: stop.signal });
-    $('nfcMsg').textContent = 'Done. Tap the sticker with another phone to check it opens your join page.';
+    await new NDEFReader().write({ records: [{ recordType: 'url', data: url }] }, { overwrite: true, signal: stop.signal });
+    return true;
   } catch (e) {
-    $('nfcMsg').textContent = NFC_ERRORS[e?.name] || 'Couldn\'t write the sticker. Try again, or use an NFC app (steps above).';
+    msg.textContent = NFC_ERRORS[e?.name] || 'Couldn\'t write the sticker. Try again, or use an NFC app (steps above).';
+    return false;
   } finally {
     clearTimeout(timer);
     btn.disabled = false;
   }
+}
+$('nfcWrite').addEventListener('click', async () => {
+  if (await writeSticker(joinUrl(), $('nfcWrite'), $('nfcMsg'))) $('nfcMsg').textContent = 'Done. Tap the sticker with another phone to check it opens your join page.';
+});
+
+// Tap to stamp: the till sticker's link (this site's address, the business and the sticker version).
+const tapUrl = () => `${here}tap.html?c=${encodeURIComponent(current.id)}&v=${current.tapVersion || 1}`;
+function renderTap() {
+  const on = !!current.tap;
+  $('tapState').textContent = on ? 'Tap to stamp is on.' : 'Tap to stamp is off.';
+  $('tapToggle').textContent = on ? 'Turn off tap to stamp' : 'Turn on tap to stamp';
+  $('tapOnBox').classList.toggle('hidden', !on);
+  $('tapLink').textContent = on ? tapUrl() : '';
+}
+async function setTap(body, done) {
+  const res = await api({ action: 'tapsettings', cafe: current.id, ...body });
+  if (!res.ok) { if (res.error !== 'signin') $('tapMsg').textContent = ERRORS[res.error] || 'Something went wrong.'; return; }
+  Object.assign(current, res.cafe);
+  renderTap();
+  $('tapMsg').textContent = done;
+}
+$('tapToggle').addEventListener('click', async () => {
+  $('tapToggle').disabled = true;
+  await setTap({ enabled: !current.tap }, current.tap ? '' : 'On. Write the link below to a sticker for the till.');
+  $('tapToggle').disabled = false;
+});
+$('tapNew').addEventListener('click', async () => {
+  if (!confirm('Make a new sticker link? Till stickers with the old link stop working until you write the new one.')) return;
+  await setTap({ newLink: true }, 'New link made. Write it to your till sticker.');
+});
+$('copyTap').addEventListener('click', () => copyLink(tapUrl(), $('tapLink'), $('tapMsg')));
+$('tapWrite').addEventListener('click', async () => {
+  if (await writeSticker(tapUrl(), $('tapWrite'), $('tapMsg'))) $('tapMsg').textContent = 'Done. Tap the sticker with a phone that has the card to check it.';
 });
 
 function tab(name) {
@@ -779,7 +832,8 @@ function showCafe(id) {
   lastSummary = null;
   $('closeName').value = '';
   $('joinLink').textContent = joinUrl();
-  $('copyMsg').textContent = $('nfcMsg').textContent = '';
+  $('copyMsg').textContent = $('nfcMsg').textContent = $('tapMsg').textContent = '';
+  renderTap();
   $('stampLink').href = `${here}stamp.html?cafe=${encodeURIComponent(current.id)}`;
   ['tCustomers', 'tCollecting', 'tStamps', 'tRewards', 'tSaved'].forEach((k) => { $(k).textContent = '–'; });
   $('expired').classList.toggle('hidden', current.access !== 'expired' && current.access !== 'grace');

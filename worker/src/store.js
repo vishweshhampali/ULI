@@ -29,6 +29,8 @@ const toCafe = (r) => r && ({
   trialEndsAt: r.trial_ends_at ?? null,
   paidUntil: r.paid_until ?? null,
   basicSince: r.basic_since ?? null,
+  tapEnabled: !!r.tap_enabled,
+  tapVersion: r.tap_version ?? 1,
 });
 
 const toCustomer = (r) => r && ({
@@ -48,7 +50,7 @@ const TRIAL_MS = 30 * 24 * 3600 * 1000;
 const DAY = 24 * 3600 * 1000;
 
 // Every column except the logo bytes, which are only read by getLogo.
-const CAFE_COLS = 'id, name, target, secret_hash, owner_email, reward, color, logo_version, save_max, save_days, created_at, plan, trial_ends_at, paid_until, basic_since';
+const CAFE_COLS = 'id, name, target, secret_hash, owner_email, reward, color, logo_version, save_max, save_days, created_at, plan, trial_ends_at, paid_until, basic_since, tap_enabled, tap_version';
 
 const SAVED_SQL = 'SELECT id, expires_at FROM saved_rewards WHERE pass_id = ? AND used_at IS NULL AND expires_at > ? ORDER BY expires_at, id';
 const toSaved = (rows) => rows.map((r) => ({ id: r.id, expiresAt: r.expires_at }));
@@ -59,6 +61,11 @@ export function D1Store(db) {
     `INSERT INTO visits (cafe_id, pass_id, at, stamps) SELECT ?, ?, ?, ? WHERE EXISTS
        (SELECT 1 FROM cards WHERE card_id = ? AND count = ? AND last_stamp_at = ?)`)
     .bind(v.cafeId, v.passId, v.at, v.stamps, cardId, count, at);
+  /** Tap to stamp: the pass's waiting request is done, only if the card now has this count and stamp time. */
+  const tapDoneIf = (passId, cardId, count, at) => db.prepare(
+    `DELETE FROM tap_requests WHERE pass_id = ? AND EXISTS
+       (SELECT 1 FROM cards WHERE card_id = ? AND count = ? AND last_stamp_at = ?)`)
+    .bind(passId, cardId, count, at);
   const one = (sql, ...args) => db.prepare(sql).bind(...args).first();
   const all = async (sql, ...args) => (await db.prepare(sql).bind(...args).all()).results;
   const run = (sql, ...args) => db.prepare(sql).bind(...args).run();
@@ -107,6 +114,7 @@ export function D1Store(db) {
         db.prepare('DELETE FROM visits WHERE cafe_id = ?').bind(id),
         db.prepare('DELETE FROM message_queue WHERE message_id IN (SELECT id FROM messages WHERE cafe_id = ?)').bind(id),
         db.prepare('DELETE FROM messages WHERE cafe_id = ?').bind(id),
+        db.prepare('DELETE FROM tap_requests WHERE cafe_id = ?').bind(id),
         db.prepare('DELETE FROM cafes WHERE id = ?').bind(id),
       ]);
       return cards.meta.changes;
@@ -161,6 +169,7 @@ export function D1Store(db) {
         db.prepare('DELETE FROM customers WHERE pass_id = ?').bind(passId),
         db.prepare('DELETE FROM visits WHERE pass_id = ?').bind(passId),
         db.prepare('DELETE FROM message_queue WHERE pass_id = ?').bind(passId),
+        db.prepare('DELETE FROM tap_requests WHERE pass_id = ?').bind(passId),
       ]);
       return cards.meta.changes;
     },
@@ -202,12 +211,16 @@ export function D1Store(db) {
       ]);
       return res.meta.changes === 1;
     },
-    stampIf: async (card, newCount, now, visit = null) => {
+    stampIf: async (card, newCount, now, visit = null, clearTap = false) => {
       const upd = db.prepare('UPDATE cards SET count = ?, last_stamp_at = ? WHERE card_id = ? AND count = ? AND redeemed = 0')
         .bind(newCount, now, card.cardId, card.count);
-      if (!visit) return (await upd.run()).meta.changes === 1;
+      if (!visit && !clearTap) return (await upd.run()).meta.changes === 1;
       // Premium, opted in: the visit is written in the same trip, and only if the stamp was.
-      const [res] = await db.batch([upd, visitIf(visit, card.cardId, newCount, now)]);
+      // Stamped from the tap list: the waiting request goes in the same trip too.
+      const steps = [upd];
+      if (visit) steps.push(visitIf(visit, card.cardId, newCount, now));
+      if (clearTap) steps.push(tapDoneIf(card.passId, card.cardId, newCount, now));
+      const [res] = await db.batch(steps);
       return res.meta.changes === 1;
     },
 
@@ -216,7 +229,7 @@ export function D1Store(db) {
      * carried stamps, all or nothing. Returns the pass's saved rewards afterwards if it did, or null
      * if it was refused because the card changed meanwhile.
      */
-    completeAndCarry: async (old, fresh, target, now, save = null, visit = null) => {
+    completeAndCarry: async (old, fresh, target, now, save = null, visit = null, clearTap = false) => {
       const steps = [
         db.prepare('UPDATE cards SET count = ?, last_stamp_at = ?, redeemed = 1 WHERE card_id = ? AND count = ? AND redeemed = 0')
           .bind(target, now, old.cardId, old.count),
@@ -234,6 +247,7 @@ export function D1Store(db) {
           .bind(now, save.expiresAt, old.cardId, fresh.cardId));
       }
       if (visit) steps.push(visitIf(visit, fresh.cardId, fresh.count, now));
+      if (clearTap) steps.push(tapDoneIf(old.passId, fresh.cardId, fresh.count, now));
       steps.push(db.prepare(SAVED_SQL).bind(old.passId, now));
       const res = await db.batch(steps);
       return res[1].meta.changes === 1 ? toSaved(res[res.length - 1].results) : null;
@@ -346,12 +360,50 @@ export function D1Store(db) {
     /** Apple said this push token is no longer valid. */
     dropApplePushToken: (pushToken) => run('DELETE FROM apple_devices WHERE push_token = ?', pushToken),
 
+    // ---------- tap to stamp ----------
+    /** A sticker tap: the café and the pass's current card there, in one trip. */
+    tapContext: async (cafeId, passId) => {
+      const [c, k] = await db.batch([
+        db.prepare(`SELECT ${CAFE_COLS} FROM cafes WHERE id = ?`).bind(cafeId),
+        db.prepare('SELECT * FROM cards WHERE pass_id = ? AND cafe_id = ? AND redeemed = 0').bind(passId || '', cafeId),
+      ]);
+      return { cafe: toCafe(c.results[0]) || null, card: toCard(k.results[0]) || null };
+    },
+    /**
+     * Puts a pass on the café's waiting list, in one trip. A pass already waiting is refreshed only if its
+     * request is over a minute old, and a café holds at most `max` live requests (others' requests, not this pass's).
+     * Returns 'added', 'waiting' (already on the list) or 'busy' (list full).
+     */
+    addTap: async (t, liveSince, minuteAgo, max) => {
+      const [ins, row] = await db.batch([
+        db.prepare(`INSERT INTO tap_requests (pass_id, cafe_id, card_id, created_at)
+                    SELECT ?1, ?2, ?3, ?4
+                    WHERE (SELECT count(*) FROM tap_requests WHERE cafe_id = ?2 AND created_at > ?5 AND pass_id <> ?1) < ?7
+                    ON CONFLICT(pass_id) DO UPDATE SET cafe_id = excluded.cafe_id, card_id = excluded.card_id, created_at = excluded.created_at
+                    WHERE tap_requests.created_at < ?6`).bind(t.passId, t.cafeId, t.cardId, t.at, liveSince, minuteAgo, max),
+        db.prepare('SELECT created_at FROM tap_requests WHERE pass_id = ? AND cafe_id = ?').bind(t.passId, t.cafeId),
+      ]);
+      if (ins.meta.changes === 1) return 'added';
+      const r = row.results[0];
+      return r && r.created_at > liveSince ? 'waiting' : 'busy';
+    },
+    /** The café's live waiting list, oldest first. */
+    tapWaiting: async (cafeId, liveSince) => (await all(
+      'SELECT card_id, created_at FROM tap_requests WHERE cafe_id = ? AND created_at > ? ORDER BY created_at', cafeId, liveSince))
+      .map((r) => ({ cardId: r.card_id, at: r.created_at })),
+    dismissTap: async (cafeId, cardId) => (await run('DELETE FROM tap_requests WHERE cafe_id = ? AND card_id = ?', cafeId, cardId)).meta.changes,
+    /** Tap to stamp on or off, and/or a new sticker link (older stickers stop working). */
+    setTap: async (id, enabled, newLink) => toCafe(await one(
+      `UPDATE cafes SET tap_enabled = COALESCE(?, tap_enabled), tap_version = tap_version + ? WHERE id = ? RETURNING ${CAFE_COLS}`,
+      enabled === undefined ? null : enabled ? 1 : 0, newLink ? 1 : 0, id)),
+
     // ---------- housekeeping (hourly) ----------
     cleanup: async (now) => {
       await run('DELETE FROM requests WHERE created_at < ?', now - 10 * 60 * 1000);
       await run('DELETE FROM counters WHERE expires_at < ?', now);
       await run('DELETE FROM alerts WHERE created_at < ?', now - 30 * 24 * 3600 * 1000);
       await run('DELETE FROM sessions WHERE expires_at < ?', now);
+      await run('DELETE FROM tap_requests WHERE created_at < ?', now - 10 * 60 * 1000);
       // Premium data: visits after 2 years; everything 30 days after a café leaves Premium or its trial/payment ends.
       await run('DELETE FROM visits WHERE at < ?', now - 730 * DAY);
       const gone = `SELECT id FROM cafes WHERE (plan = 'basic' AND basic_since IS NOT NULL AND basic_since < ?1)

@@ -47,6 +47,11 @@ In Google Cloud console, in the same project:
   record visitors' IP addresses.
 - **Admin:** `admin.html`. It isn't linked from any page (since 2026-12-25): open `/admin.html` directly and bookmark it. Sign in with an `ADMIN_EMAILS` account to see every café, plans and payments, and the last 7 days of alerts. The café dashboard (`start.html`) never shows these, even to an admin.
 
+- **Tap to stamp:** set `TAP_COOKIE_SECRET` to a long random value (`npx wrangler secret put TAP_COOKIE_SECRET`, never shown or
+  committed), run `npm run worker:migrate` for `0008_tap.sql`, then deploy. The first deploy creates the `TapBell` Durable Object
+  (SQLite-backed, so it runs on the Workers Free plan). Without the secret, businesses can't turn tap to stamp on. Never change the
+  secret afterwards: it would sign every customer's tap cookie out.
+
 ## Changing database location
 This was done on 2026-12-12, from Singapore to Western Europe:
 1. Create the new database with `--location`.

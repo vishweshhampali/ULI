@@ -79,7 +79,7 @@ describe('café sign-up and management', () => {
     expect(r.ok).toBe(true);
     expect(r.cafe).toEqual({
       id: expect.any(String), name: 'Corner Café', target: 3, reward: 'A free treat', color: '#5b3a29', logoUrl: null, saveMax: 3, saveDays: 30,
-      premium: false, open: true, plan: 'basic', access: 'trial', trialEndsAt: s.clock.t + 30 * 24 * 3600 * 1000, paidUntil: null, graceUntil: null,
+      premium: false, open: true, plan: 'basic', access: 'trial', trialEndsAt: s.clock.t + 30 * 24 * 3600 * 1000, paidUntil: null, graceUntil: null, tap: false, tapVersion: 1,
     });
     expect(r.cafe.id).toMatch(/^corner-cafe-[0-9a-z]{5}$/);
     expect(r).not.toHaveProperty('staffToken');
@@ -266,7 +266,7 @@ describe('café branding', () => {
   it('the public café info shows branding and nothing about the owner', async () => {
     const r = await signupWith({ reward: 'Free coffee' });
     const info = await s.call({ action: 'cafeinfo', cafe: r.cafe.id });
-    expect(info).toEqual({ ok: true, cafe: { id: r.cafe.id, name: 'Bean Bar', target: 8, reward: 'Free coffee', color: '#5b3a29', logoUrl: null, saveMax: 3, saveDays: 30, premium: false, open: true }, apple: false });
+    expect(info).toEqual({ ok: true, cafe: { id: r.cafe.id, name: 'Bean Bar', target: 8, reward: 'Free coffee', color: '#5b3a29', logoUrl: null, saveMax: 3, saveDays: 30, premium: false, open: true, tap: false }, apple: false });
     expect(JSON.stringify(info)).not.toContain('trialEndsAt'); // plan dates are for the owner only
     expect(JSON.stringify(info)).not.toContain(OWNER);
     expect(await s.call({ action: 'cafeinfo', cafe: 'nope' })).toEqual({ ok: false, error: 'unknown_cafe' });

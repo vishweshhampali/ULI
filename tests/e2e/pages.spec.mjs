@@ -8,18 +8,22 @@ const SHORT = '7K3Q-W9XB';
 /** Mock the Apps Script API. `reply(body)` returns the JSON the server would send. */
 // The stamp page looks a card up ('cardinfo') right after a scan. Those lookups are kept apart in
 // requests.lookups, and answered by `info` (default: not available, so the page works without it).
-async function mockApi(page, reply, info = () => ({ ok: false, error: 'unknown_action' })) {
+// The stamp page also asks who tapped the till sticker ('taprequests'): kept apart in requests.taps,
+// answered by `taps` (default: tap to stamp off).
+async function mockApi(page, reply, info = () => ({ ok: false, error: 'unknown_action' }), taps = () => ({ ok: true, tap: false, waiting: [] })) {
   const requests = [];
   requests.lookups = [];
+  requests.taps = [];
   await page.route(isApi, async (route) => {
     const body = JSON.parse(route.request().postData() || '{}');
     const lookup = body.action === 'cardinfo';
-    (lookup ? requests.lookups : requests).push(body);
+    const tapList = body.action === 'taprequests';
+    (lookup ? requests.lookups : tapList ? requests.taps : requests).push(body);
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       headers: { 'Access-Control-Allow-Origin': '*' },
-      body: JSON.stringify(lookup ? info(body) : reply(body)),
+      body: JSON.stringify(lookup ? info(body) : tapList ? taps(body) : reply(body)),
     });
   });
   return requests;
@@ -316,7 +320,7 @@ test.describe('stamp page', () => {
     let online = false;
     await page.route(isApi, async (route) => {
       const body = JSON.parse(route.request().postData());
-      if (body.action === 'cardinfo') return route.abort(); // the lookup is optional
+      if (body.action === 'cardinfo' || body.action === 'taprequests') return route.abort(); // optional lookups
       sent.push(body);
       if (!online) return route.abort();
       await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
@@ -967,6 +971,28 @@ test.describe('plans and Premium (dashboard)', () => {
     await expect(page.getByRole('button', { name: 'Write to sticker' })).toBeEnabled();
   });
 
+  test('Poster tab: tap to stamp on, the till sticker link, and a new link', async ({ page }) => {
+    const cafe = { ...base, plan: 'basic', premium: false, open: true, access: 'trial', trialEndsAt: Date.now() + 20 * DAY, paidUntil: null, tap: false, tapVersion: 1 };
+    await signedIn(page);
+    const requests = await mockApi(page, (b) => ({
+      mycafes: { ok: true, email: 'owner@example.com', cafes: [cafe] }, cafecards: summary,
+      tapsettings: { ok: true, cafe: { ...cafe, tap: b.enabled ?? true, tapVersion: b.newLink ? 2 : 1 } },
+    })[b.action]);
+    await page.goto('/start.html');
+    await page.getByRole('tab', { name: 'Poster' }).click();
+    await expect(page.locator('#tapState')).toHaveText('Tap to stamp is off.');
+    await expect(page.locator('#tapOnBox')).toBeHidden();
+    await page.getByRole('button', { name: 'Turn on tap to stamp' }).click();
+    await expect(page.locator('#tapState')).toHaveText('Tap to stamp is on.');
+    const link = new URL(`/tap.html?c=${cafe.id}&v=1`, page.url()).href;
+    await expect(page.locator('#tapLink')).toHaveText(link);
+    expect(requests.find((r) => r.action === 'tapsettings')).toMatchObject({ cafe: cafe.id, enabled: true, session: 'SESSION' });
+    page.once('dialog', (d) => d.accept());
+    await page.getByRole('button', { name: 'New sticker link' }).click();
+    await expect(page.locator('#tapLink')).toHaveText(link.replace('v=1', 'v=2'));
+    expect(requests.filter((r) => r.action === 'tapsettings').at(-1)).toMatchObject({ newLink: true });
+  });
+
   test('after the trial: a banner, and the plan says stamps are paused', async ({ page }) => {
     const cafe = { ...base, plan: 'basic', premium: false, open: false, access: 'expired', trialEndsAt: Date.now() - DAY, paidUntil: null };
     await signedIn(page);
@@ -1130,5 +1156,111 @@ test.describe('public pages: honest wording', () => {
       await page.goto(p);
       expect(await page.content(), p).toContain("Card payments aren't live yet: before your free month ends, we'll email you how to pay.");
     }
+  });
+});
+
+test.describe('tap to stamp', () => {
+  const TAPINFO = { ok: true, cafe: { ...INFO.cafe, tap: true } };
+
+  test('join page: "remember this card" is offered only when the business uses tap, unticked, and sent only if ticked', async ({ page }) => {
+    const requests = await mockApi(page, (b) => (b.action === 'cafeinfo' ? TAPINFO : { ok: true, link: 'http://localhost:4173/style.css?saved' }));
+    await page.goto('/join.html?c=cafe-a');
+    await expect(page.locator('#tapRow')).toBeVisible();
+    await expect(page.locator('#tapRemember')).not.toBeChecked();
+    await page.locator('#tapRemember').check();
+    await page.getByRole('button', { name: 'Add to Google Wallet' }).click();
+    await expect(page).toHaveURL(/saved$/);
+    expect(requests.filter((r) => r.action === 'join')).toEqual([{ action: 'join', cafe: 'cafe-a', tap: true }]);
+  });
+
+  test('join page: no tap checkbox for businesses without it', async ({ page }) => {
+    const requests = await mockApi(page, (b) => (b.action === 'cafeinfo' ? INFO : { ok: true, link: 'http://localhost:4173/style.css?saved' }));
+    await page.goto('/join.html?c=cafe-a');
+    await expect(page.getByRole('heading', { name: 'Bean Bar stamp card' })).toBeVisible();
+    await expect(page.locator('#tapRow')).toBeHidden();
+    await page.getByRole('button', { name: 'Add to Google Wallet' }).click();
+    await expect(page).toHaveURL(/saved$/);
+    expect(requests.filter((r) => r.action === 'join')).toEqual([{ action: 'join', cafe: 'cafe-a' }]);
+  });
+
+  test('tap page: shows the short code to show staff', async ({ page }) => {
+    const requests = await mockApi(page, () => ({ ok: true, shortCode: SHORT, cafeName: 'Bean Bar' }));
+    await page.goto('/tap.html?c=cafe-a&v=3');
+    await expect(page.locator('#code')).toHaveText(SHORT);
+    await expect(page.getByRole('heading', { name: 'Bean Bar' })).toBeVisible();
+    await expect(page.getByText('Nothing is added until they confirm.')).toBeVisible();
+    expect([...requests]).toEqual([{ action: 'tap', cafe: 'cafe-a', v: '3' }]);
+  });
+
+  test('tap page: no remembered card falls back to the QR code, and explains how to turn tap on', async ({ page }) => {
+    await mockApi(page, () => ({ ok: false, error: 'no_card' }));
+    await page.goto('/tap.html?c=cafe-a&v=1');
+    await expect(page.getByText("Show your card's QR code to staff")).toBeVisible();
+    await expect(page.locator('#why')).toHaveText("This phone doesn't remember a card for this business yet.");
+    await expect(page.locator('#linkHint')).toBeVisible();
+    await expect(page.locator('#code')).toBeHidden();
+  });
+
+  test('tap page: an old sticker says so', async ({ page }) => {
+    await mockApi(page, () => ({ ok: false, error: 'old_sticker' }));
+    await page.goto('/tap.html?c=cafe-a&v=1');
+    await expect(page.locator('#why')).toHaveText('This sticker is out of date. Please let staff know.');
+    await expect(page.locator('#linkHint')).toBeHidden();
+  });
+
+  test('card link: takes the token out of the address bar and remembers the card', async ({ page }) => {
+    const requests = await mockApi(page, () => ({ ok: true, cafeName: 'Bean Bar', shortCode: SHORT }));
+    await page.goto('/tap-link.html#p=PASS&t=TOKEN');
+    await expect(page.locator('#msg')).toHaveText(`Done. This phone now remembers your card at Bean Bar (${SHORT}).`);
+    expect(new URL(page.url()).hash).toBe('');
+    expect([...requests]).toEqual([{ action: 'taplink', pass: 'PASS', t: 'TOKEN' }]);
+  });
+
+  test('stamp page: a tapped card waits; staff pick it, confirm, and the stamp says it came from the list', async ({ page }) => {
+    await page.addInitScript(() => {
+      // A stand-in for the bell's WebSocket, so the test can ring it.
+      window.bells = [];
+      window.WebSocket = class { constructor(url) { this.url = url; this.readyState = 1; window.bells.push(this); } send() {} close() {} };
+    });
+    let waiting = [{ card: CARD, shortCode: SHORT, ageSec: 12 }];
+    const requests = await mockApi(page, (b) => (b.action === 'dismisstap' ? { ok: true } : { ok: true, walletSynced: true, card: card(4), added: 1 }),
+      undefined, () => ({ ok: true, tap: true, waiting, bell: 'cafe-a.9999999999999.' + 'a'.repeat(40) }));
+    await openStamp(page);
+    await expect(page.getByText('Waiting at the till')).toBeVisible();
+    await expect(page.locator('#tapList .pick')).toHaveText(`${SHORT}12 s ago`);
+    expect(await page.evaluate(() => window.bells.map((b) => new URL(b.url).pathname))).toEqual(['/api/bell']);
+
+    await page.locator('#tapList .pick').click();
+    await expect(page.locator('#confirmCode')).toHaveText(SHORT);
+    expect(requests.filter((r) => r.action === 'stamp')).toHaveLength(0); // picking never stamps
+    waiting = [];
+    await page.getByRole('button', { name: 'Confirm stamp' }).click();
+    await expect(page.locator('#resultMsg')).toHaveText('Stamped.');
+    expect(requests.find((r) => r.action === 'stamp')).toMatchObject({ card: CARD, tap: true });
+
+    // A new tap rings the bell: the list is fetched again.
+    await page.getByRole('button', { name: 'Next customer' }).click();
+    waiting = [{ card: CARD, shortCode: SHORT, ageSec: 0 }];
+    const before = requests.taps.length;
+    await page.evaluate(() => window.bells[0].onmessage({ data: 'ring' }));
+    await expect(page.locator('#tapList .pick')).toHaveText(`${SHORT}just now`);
+    expect(requests.taps.length).toBe(before + 1);
+
+    // Not here: staff remove it without stamping.
+    waiting = [];
+    await page.getByRole('button', { name: `Not here: remove ${SHORT}` }).click();
+    await expect(page.locator('#tapBox')).toBeHidden();
+    expect(requests.find((r) => r.action === 'dismisstap')).toMatchObject({ card: CARD, cafe: 'cafe-a' });
+  });
+
+  test('a scanned QR is a plain stamp, even when tap is on', async ({ page }) => {
+    const requests = await mockApi(page, () => ({ ok: true, walletSynced: true, card: card(4) }), undefined,
+      () => ({ ok: true, tap: true, waiting: [], bell: null }));
+    await openStamp(page);
+    await page.getByPlaceholder('ABCD-EFGH').fill(CARD);
+    await page.getByRole('button', { name: 'Use code' }).click();
+    await page.getByRole('button', { name: 'Confirm stamp' }).click();
+    await expect(page.locator('#resultMsg')).toHaveText('Stamped.');
+    expect(requests.find((r) => r.action === 'stamp').tap).toBeUndefined();
   });
 });

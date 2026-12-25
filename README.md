@@ -14,6 +14,9 @@ by scanning a QR code on the counter. Staff stamp it by scanning the card with t
   (`web/me.html`). The café gets insights, a customer list and messages to opted-in cards.
 - **30-day free trial** on either plan. After it, the operator records payments by hand until card
   payments are added.
+- **Tap to stamp (optional, per business):** a plain NFC sticker at the till puts a customer's card on the stamp
+  page's waiting list, if they chose to remember the card on their phone (one cookie with the random pass number).
+  Staff still confirm every stamp. The stamp page hears taps through a small Durable Object (`worker/src/bell.js`).
 - **Café owners sign in with Google.** That one login runs the dashboard and the stamp page; there
   are no staff links.
 

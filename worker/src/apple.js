@@ -100,6 +100,7 @@ export function AppleWalletProvider(config) {
     }
     back.push({ key: 'rule', label: 'Reward', value: `Collect ${cafe.target} stamps, get ${reward}.${rule}` });
     if (card.meUrl) back.push({ key: 'me', label: 'Your details and privacy', value: card.meUrl });
+    if (card.tapUrl) back.push({ key: 'tap', label: 'Tap to stamp', value: `Use tap to stamp on this phone: ${card.tapUrl}` });
     back.push({ key: 'privacy', label: 'Privacy',
       value: card.shared
         ? `This stamp card keeps a random card number, your stamps and the details you chose to share (see Your details above). ${config.publicBase}/privacy.html`

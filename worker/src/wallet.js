@@ -8,6 +8,7 @@
  *   markRedeemed(oldCard, newCard, cafe)  switch the pass over to the fresh card
  *   addMessage(card, cafe, msg)           Premium: a message with a notification (Google Wallet only for now)
  *   card.meUrl (optional)                 Premium: link to the customer's own page, shown on the pass
+ *   card.tapUrl (optional)                Tap to stamp: link that remembers the card on this phone
  *
  * config: {issuerId, saKeyJson, logoUrl (default logo), gridBaseUrl, fetchFn?}
  * cafe:   {id, name, target, reward?, color?, logoUrl?}  (branding filled in by core.js)
@@ -106,9 +107,13 @@ export function GoogleWalletProvider(config) {
     : '');
   // Premium: the customer's own page ("Your details and privacy"), on the back of the pass.
   // An empty list on updates removes the link once it no longer applies (the café left Premium, details deleted).
-  const links = (card, update = true) => (card.meUrl
-    ? { uris: [{ id: 'me', uri: card.meUrl, description: 'Your details and privacy' }] }
-    : update ? { uris: [] } : undefined);
+  // Tap to stamp: "Use tap to stamp on this phone" while the café has it on.
+  const links = (card, update = true) => {
+    const uris = [];
+    if (card.meUrl) uris.push({ id: 'me', uri: card.meUrl, description: 'Your details and privacy' });
+    if (card.tapUrl) uris.push({ id: 'tap', uri: card.tapUrl, description: 'Use tap to stamp on this phone' });
+    return uris.length ? { uris } : update ? { uris: [] } : undefined;
+  };
   const barcode = (card) => ({ type: 'QR_CODE', value: card.cardId, alternateText: formatShortCode(card.cardId) });
   // Stamp-grid picture for this count (scripts/grid.mjs, served by GitHub Pages).
   const grid = (card, cafe) => {

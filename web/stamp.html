@@ -7,6 +7,14 @@
 <title>Stamp</title>
 <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<style>
+#tapList { list-style: none; padding: 0; margin: 0; }
+#tapList li { display: flex; gap: .4rem; margin: .35rem 0; }
+#tapList li button { margin: 0; }
+#tapList .pick { flex: 1; font-family: ui-monospace, monospace; letter-spacing: .08em; }
+#tapList .pick small { font-family: system-ui, sans-serif; letter-spacing: 0; font-weight: 400; margin-left: .4rem; }
+#tapList .drop { width: 3rem; flex: none; }
+</style>
 </head>
 <body>
 <header class="topbar">
@@ -22,6 +30,11 @@
 </section>
 
 <section id="scan" class="hidden">
+  <div id="tapBox" class="panel hidden" aria-live="polite">
+    <h2 style="margin:0 0 .2rem">Waiting at the till</h2>
+    <p class="muted" style="margin:0 0 .3rem">Tapped the sticker. Check the code on the customer's phone matches, then tap it.</p>
+    <ul id="tapList"></ul>
+  </div>
   <video id="video" playsinline muted></video>
   <button id="switchCam" class="secondary hidden" type="button">Switch camera</button>
   <div id="camMsg" class="muted"></div>
@@ -163,7 +176,9 @@ let typed = ''; // keys typed while no box has focus (a scanner, with the camera
 let typedTimer = null;
 let enterGuardUntil = 0; // a scan's own Enter must never press "Confirm stamp"
 
-function takeCode(code) {
+let fromTap = false; // the card was picked from "Waiting at the till"
+function takeCode(code, tapped = false) {
+  fromTap = tapped;
   clearTimeout(typedTimer);
   typed = '';
   code = code.trim();
@@ -205,6 +220,7 @@ function readyForCode() {
 
 async function startScanning() {
   current = null;
+  fromTap = false;
   for (const k of Object.keys(timings)) delete timings[k]; // speed check: one customer at a time
   clearTimeout(typedTimer);
   typed = '';
@@ -380,6 +396,7 @@ async function run(body) {
   pending = body;
   const res = await send(body);
   showResult(res, OK_TEXT[body.action](res));
+  if (tapOn) refreshTaps();
   // A plain stamp (no reward involved) can be taken back for a few minutes: wrong card or wrong number.
   lastStamp = body.action === 'stamp' && res.ok && !res.rewardGiven && !res.rewardSaved ? { card: body.card, n: res.added || 1 } : null;
   $('undo').textContent = lastStamp && lastStamp.n > 1 ? `Undo: take these ${lastStamp.n} stamps back` : 'Undo: take this stamp back';
@@ -397,6 +414,7 @@ function stampBody(reward) {
   const body = { action: 'stamp', cafe: staff.cafe, ...auth(), card: current, req: newReq() };
   if (howMany > 1) body.stamps = howMany;
   if (reward) body.reward = reward;
+  if (fromTap) body.tap = true; // the server takes it off the waiting list once stamped
   return body;
 }
 
@@ -450,6 +468,65 @@ $('retry').addEventListener('click', async () => {
 $('cancel').addEventListener('click', startScanning);
 $('next').addEventListener('click', startScanning);
 
+// ---------- tap to stamp: customers who tapped the sticker at the till ----------
+// The list comes from /api. A WebSocket to this business's bell says when to fetch it again; while the
+// socket is down, the page checks every 30 seconds. A tap never stamps: staff pick the card and confirm.
+let tapOn = false;
+let bell = null;
+let tapCount = 0;
+const ago = (s) => (s < 10 ? 'just now' : s < 60 ? `${s} s ago` : '1 min ago');
+async function refreshTaps() {
+  if (!staff) return;
+  const res = await call({ action: 'taprequests', cafe: staff.cafe, ...auth() });
+  if (!res.ok) return;
+  tapOn = res.tap;
+  renderTaps(res.waiting || []);
+  if (tapOn && (!bell || bell.readyState > 1)) openBell(res.bell);
+  if (!tapOn && bell) { bell.onclose = null; bell.close(); bell = null; }
+}
+function renderTaps(list) {
+  tapCount = list.length;
+  $('tapList').replaceChildren(...list.map((t) => {
+    const li = document.createElement('li');
+    const pick = document.createElement('button');
+    pick.type = 'button';
+    pick.className = 'secondary pick';
+    pick.textContent = t.shortCode;
+    const when = document.createElement('small');
+    when.textContent = ago(t.ageSec);
+    pick.append(when);
+    pick.addEventListener('click', () => takeCode(t.card, true));
+    const drop = document.createElement('button');
+    drop.type = 'button';
+    drop.className = 'secondary drop';
+    drop.textContent = '✕';
+    drop.setAttribute('aria-label', `Not here: remove ${t.shortCode}`);
+    drop.addEventListener('click', async () => {
+      drop.disabled = true;
+      await call({ action: 'dismisstap', cafe: staff.cafe, ...auth(), card: t.card });
+      refreshTaps();
+    });
+    li.append(pick, drop);
+    return li;
+  }));
+  $('tapBox').classList.toggle('hidden', !list.length);
+}
+function openBell(ticket) {
+  if (!ticket || typeof WebSocket !== 'function') return;
+  try {
+    bell = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/bell?t=${encodeURIComponent(ticket)}`);
+  } catch { bell = null; return; }
+  bell.onmessage = (e) => { if (e.data === 'ring') refreshTaps(); };
+  bell.onclose = () => { bell = null; };
+}
+setInterval(() => {
+  if (!tapOn || document.hidden) return;
+  const live = bell && bell.readyState === 1;
+  if (live) bell.send('ping'); // keeps the socket open; answered without waking the server
+  if (!live || tapCount) refreshTaps(); // socket down, or ages to update and old requests to drop
+}, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && tapOn) refreshTaps(); });
+
 // Signed in but no business chosen yet: one business goes straight to scanning; several get a choice.
 async function chooseCafe() {
   const res = await call({ action: 'mycafes', session });
@@ -474,7 +551,7 @@ async function chooseCafe() {
 if (oldStaffLink && !staff) {
   $('setupMsg').textContent = 'Staff links are no longer used. Sign in with the business\'s Google account on this phone, then tap Stamp a card.';
   showOnly('setup');
-} else if (staff) startScanning();
+} else if (staff) { startScanning(); refreshTaps(); }
 else if (session) chooseCafe();
 else showOnly('setup');
 </script>

@@ -8,12 +8,14 @@
  * Bindings (wrangler.toml / secrets): DB, ISSUER_ID, SA_KEY_JSON*,
  * GOOGLE_CLIENT_ID, PAGES_BASE, ALLOWED_ORIGINS (optional; none set: same-origin only), ADMIN_EMAILS.   (* = secret, never in the repo)
  */
-import { handleRequest, base32Encode, runCron } from './core.js';
+import { handleRequest, base32Encode, runCron, checkBellTicket } from './core.js';
 import { D1Store } from './store.js';
 import { GoogleWalletProvider } from './wallet.js';
 import { AppleWalletProvider, appleConfigured } from './apple.js';
 import { appleService } from './apple-service.js';
 import { sha256Hex, randomBytes, verifyGoogleIdToken } from './google.js';
+// Tap to stamp: the Durable Object that rings open stamp pages (binding TAP_BELL in wrangler.toml).
+export { TapBell } from './bell.js';
 
 /**
  * Step timings for finding slow spots (env TIMING = "1"). Records only step names and milliseconds:
@@ -75,6 +77,34 @@ function customerTokenFn(env) {
   };
 }
 
+/** Tap to stamp: HMAC with TAP_COOKIE_SECRET (kept apart from the "Your details" secret). Off without it. */
+function tapSignFn(env) {
+  const secret = env.TAP_COOKIE_SECRET;
+  if (!secret) return undefined;
+  const key = `tap|${secret}`;
+  if (!tokenKeys.has(key)) {
+    tokenKeys.set(key, crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']));
+  }
+  return async (text) => {
+    const sig = await crypto.subtle.sign('HMAC', await tokenKeys.get(key), new TextEncoder().encode(text));
+    return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 40);
+  };
+}
+
+/** This request's tap cookies only ({tap_<café>: value}); nothing else is read. */
+function tapCookies(req) {
+  const out = {};
+  for (const part of (req.headers.get('Cookie') || '').split(';')) {
+    const i = part.indexOf('=');
+    const name = part.slice(0, i).trim();
+    if (i > 0 && /^tap_[a-z0-9-]{2,40}$/.test(name)) out[name] = part.slice(i + 1).trim();
+  }
+  return out;
+}
+
+// Up to 400 days (the longest Chrome keeps a cookie), sent only to /api.
+const TAP_COOKIE_ATTRS = 'Max-Age=34560000; Path=/api; Secure; HttpOnly; SameSite=Lax';
+
 export function makeDeps(env, overrides = {}, publicBase = '', timer = null) {
   const pages = (env.PAGES_BASE || '').replace(/\/$/, '');
   const raw = D1Store(env.DB);
@@ -104,6 +134,7 @@ export function makeDeps(env, overrides = {}, publicBase = '', timer = null) {
       fetchFn: timedFetch,
     }),
     customerToken: customerTokenFn(env),
+    tapSign: tapSignFn(env),
     now: () => Date.now(),
     newId: () => base32Encode(randomBytes(16)),
     newSecret: () => base32Encode(randomBytes(20)),
@@ -155,6 +186,14 @@ export default {
         return new Response(bytes, { headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=31536000, immutable', 'Access-Control-Allow-Origin': '*' } });
       }
 
+      // Tap to stamp: the stamp page listens here (WebSocket) for taps, with a ticket from 'taprequests'.
+      if (url.pathname === '/api/bell' && req.method === 'GET') {
+        const cafeId = await checkBellTicket(url.searchParams.get('t'), deps);
+        if (!cafeId || !env.TAP_BELL) return new Response('Not found', { status: 404 });
+        if (req.headers.get('Upgrade') !== 'websocket') return new Response('expected a websocket', { status: 426 });
+        return env.TAP_BELL.get(env.TAP_BELL.idFromName(cafeId)).fetch(req);
+      }
+
       // Apple Wallet's web service for iPhone passes.
       if (url.pathname.startsWith('/apple/')) {
         const { name, response } = await appleService(req, url, deps);
@@ -179,7 +218,15 @@ export default {
       if (req.method !== 'POST') return json({ ok: false, error: 'not_found' }, headers, 404);
       const body = await readJson(req);
       if (!body) return json({ ok: false, error: 'bad_request' }, headers, 400);
-      const answer = await handleRequest(body, deps);
+      deps.cookies = tapCookies(req);
+      if (!deps.ring && env.TAP_BELL) {
+        deps.ring = (cafeId) => {
+          const ring = env.TAP_BELL.get(env.TAP_BELL.idFromName(cafeId)).fetch('https://bell/ring', { method: 'POST' });
+          if (deps.defer) deps.defer(ring);
+        };
+      }
+      const { _cookie: cookie, ...answer } = await handleRequest(body, deps);
+      if (cookie) headers['Set-Cookie'] = `${cookie.name}=${cookie.value}; ${TAP_COOKIE_ATTRS}`;
       if (timer) {
         const action = /^[a-z]{1,20}$/.test(String(body.action)) ? body.action : 'other';
         const extra = action === 'stamp' ? { stamps: Number.isInteger(body.stamps) ? body.stamps : 1, save: body.reward === 'save' } : {};

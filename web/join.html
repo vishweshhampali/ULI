@@ -16,6 +16,8 @@ button.apple { background: #000; color: #fff; }
 #share .row { display: flex; gap: .5rem; }
 #share select, #share input[type=text], #share input[type=email] { width: 100%; }
 #share .fine { font-size: .82rem; color: var(--grey); margin: .6rem 0 0; }
+#tapRow { display: flex; gap: .55rem; align-items: flex-start; margin: 0 0 1rem; font-size: .92rem; }
+#tapRow input { margin-top: .2rem; width: 1.15rem; height: 1.15rem; flex: none; }
 </style>
 </head>
 <body>
@@ -43,6 +45,9 @@ button.apple { background: #000; color: #fff; }
   to know their regulars and send you offers you asked for. Nothing is shared if you leave it blank.
   You can change or delete it any time from the link on your card. <a href="privacy.html#premium">How we use it</a></p>
 </form>
+<label id="tapRow" class="hidden"><input type="checkbox" id="tapRemember">
+  <span><strong>Tap to stamp:</strong> remember this card on this phone, so you can tap the sticker at the till.
+  It stores a cookie with your card's random number, nothing about you. <a href="privacy.html#tap">More</a></span></label>
 <button id="add" class="big">Add to Google Wallet</button>
 <button id="plain" class="secondary hidden">Just the card, no details</button>
 <p id="iphoneSoon" class="muted hidden" style="text-align:center">On iPhone, Apple Wallet cards are coming soon. Google Wallet cards work on Android phones.</p>
@@ -91,6 +96,8 @@ if (cafe) {
     applyTheme(c.color);
     if (c.open === false) { btn.disabled = true; show(errors.subscription_needed); }
     if (c.premium) premiumForm(c);
+    tapOffered = !!c.tap;
+    $('tapRow').classList.toggle('hidden', !tapOffered || btn.classList.contains('hidden'));
     document.title = `${c.name} stamp card`;
     document.getElementById('title').textContent = `${c.name} stamp card`;
     const offer = document.getElementById('offer');
@@ -121,6 +128,7 @@ else if (localStorage.getItem(seenKey)) {
 document.getElementById('another').addEventListener('click', () => {
   document.getElementById('already').classList.add('hidden');
   btn.classList.remove('hidden');
+  $('tapRow').classList.toggle('hidden', !tapOffered);
   if (premium) showShare();
 });
 
@@ -128,6 +136,7 @@ document.getElementById('another').addEventListener('click', () => {
 const $ = (id) => document.getElementById(id);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 let premium = false;
+let tapOffered = false; // the business uses tap to stamp: offer to remember the card on this phone
 function premiumForm(c) {
   premium = true;
   $('alreadyShare').classList.remove('hidden');
@@ -161,7 +170,8 @@ async function addCard(withDetails) {
   btn.disabled = true;
   $('plain').disabled = true;
   btn.textContent = 'Creating your card…';
-  const res = await call({ action: 'join', cafe, ...(wallet === 'apple' ? { wallet: 'apple' } : {}), ...(consent ? { consent } : {}) });
+  const remember = tapOffered && $('tapRemember').checked ? { tap: true } : {};
+  const res = await call({ action: 'join', cafe, ...(wallet === 'apple' ? { wallet: 'apple' } : {}), ...(consent ? { consent } : {}), ...remember });
   if (res.ok && res.link) {
     localStorage.setItem(seenKey, String(Date.now()));
     location.href = res.link;

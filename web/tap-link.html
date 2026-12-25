@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Tap to stamp</title>
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- Opened from "Use tap to stamp on this phone" on a stamp card: tap-link.html#p=<pass>&t=<token>. -->
+<h1>Tap to stamp</h1>
+<p id="wait" class="muted">One moment…</p>
+<div id="msg" class="msg hidden"></div>
+<section id="done" class="hidden">
+  <p>At the till, tap the sticker with this phone and show the code on screen to staff.
+    Staff still confirm every stamp.</p>
+  <p class="muted">This phone keeps a cookie with your card's random number, nothing about you.
+    Clearing this browser's cookies forgets it. <a href="privacy.html#tap">Privacy</a></p>
+</section>
+<p class="powered">Powered by <a href="index.html"><img src="assets/mark.svg" alt="">Comeagain</a></p>
+
+<script type="module">
+import { call } from './api.js';
+const $ = (id) => document.getElementById(id);
+const h = new URLSearchParams(location.hash.slice(1));
+// The link's token is in the fragment (never sent in a request line); take it out of the address bar straight away.
+if (location.hash) history.replaceState(null, '', location.pathname);
+const show = (text, ok) => { $('wait').classList.add('hidden'); $('msg').textContent = text; $('msg').className = `msg ${ok ? 'ok' : 'bad'}`; };
+
+const res = await call({ action: 'taplink', pass: h.get('p') || '', t: h.get('t') || '' });
+if (res.ok) {
+  show(`Done. This phone now remembers your card at ${res.cafeName} (${res.shortCode}).`, true);
+  $('done').classList.remove('hidden');
+} else if (res.error === 'tap_off') {
+  show(`${res.cafeName} doesn't use tap to stamp right now. Show your card's QR code at the till.`);
+} else if (res.error === 'network') {
+  show('No connection. Check your internet and open the link again.');
+} else {
+  show('This link doesn\'t work. Open it again from your stamp card.');
+}
+</script>
+</body>
+</html>

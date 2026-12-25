@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Tap to stamp</title>
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<style>
+#code { font-size: 2.6rem; margin: .4rem 0 1rem; }
+.center { text-align: center; }
+</style>
+</head>
+<body>
+<!-- Opened by the NFC sticker at the till: tap.html?c=<business>&v=<sticker version>. -->
+<h1 id="title" class="center">Tap to stamp</h1>
+<p id="wait" class="muted center">One moment…</p>
+<section id="ok" class="hidden center">
+  <p>Show this to staff:</p>
+  <div id="code" class="code"></div>
+  <p class="muted">Staff check the code and add your stamp. Nothing is added until they confirm.</p>
+</section>
+<section id="fallback" class="hidden">
+  <div id="why" class="msg bad"></div>
+  <p><strong>Show your card's QR code to staff:</strong> open <span id="walletName">Apple Wallet or Google Wallet</span> and find this business's card.</p>
+  <p id="linkHint" class="muted hidden">Next time, open your card, tap <strong>Use tap to stamp on this phone</strong>, and the sticker will work.</p>
+</section>
+<p class="powered">Powered by <a href="index.html"><img src="assets/mark.svg" alt="">Comeagain</a></p>
+
+<script type="module">
+import { call } from './api.js';
+const $ = (id) => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+const cafe = q.get('c') || '';
+const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+$('walletName').textContent = isApple ? 'Apple Wallet' : 'Google Wallet';
+
+const WHY = {
+  no_card: "This phone doesn't remember a card for this business yet.",
+  tap_off: "This business doesn't use tap to stamp right now.",
+  unknown_cafe: "This sticker isn't set up.",
+  old_sticker: 'This sticker is out of date. Please let staff know.',
+  busy: 'Lots of people are waiting to be stamped right now.',
+  subscription_needed: 'Stamping is paused at this business right now.',
+  network: 'No connection.',
+};
+
+function fallback(error) {
+  $('wait').classList.add('hidden');
+  $('why').textContent = WHY[error] || 'Tap to stamp didn\'t work this time.';
+  $('linkHint').classList.toggle('hidden', error !== 'no_card');
+  $('fallback').classList.remove('hidden');
+}
+
+const res = await call({ action: 'tap', cafe, v: q.get('v') || '' });
+if (res.ok) {
+  $('wait').classList.add('hidden');
+  $('title').textContent = res.cafeName;
+  $('code').textContent = res.shortCode;
+  $('ok').classList.remove('hidden');
+} else fallback(res.error);
+</script>
+</body>
+</html>

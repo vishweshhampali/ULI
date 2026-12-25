@@ -6,6 +6,9 @@
  *   store            D1Store (see store.js)
  *   wallet           WalletProvider {setupCafe, createSaveLink, updateCount, markRedeemed, addMessage}
  *   customerToken(passId) async -> the token in a customer's "Your details" link (HMAC), or absent (link off)
+ *   tapSign(text)    async -> HMAC with the tap secret (tap cookie, card link, stamp-page bell ticket), or absent (tap to stamp off)
+ *   cookies          this request's tap cookies {tap_<cafeId>: value} (index.js reads them; never logged)
+ *   ring(cafeId)     optional: wakes that café's open stamp pages (tap to stamp)
  *   defer(promise)   optional: finish work after the reply (ctx.waitUntil)
  *   now()            ms since epoch
  *   newId()          26-char Crockford base32 (128 random bits)
@@ -139,6 +142,11 @@ export async function handleRequest(body, deps) {
     case 'mydata': return myData(body, d);
     case 'updatemydata': return updateMyData(body, d);
     case 'deletemydata': return deleteMyData(body, d);
+    case 'tap': return tap(body, d);
+    case 'taplink': return tapLink(body, d);
+    case 'taprequests': return tapRequests(body, d);
+    case 'dismisstap': return dismissTap(body, d);
+    case 'tapsettings': return tapSettings(body, d);
     default: return { ok: false, error: 'unknown_action' };
   }
 }
@@ -192,15 +200,18 @@ async function join(body, deps) {
     await deps.store.putCustomer({ ...asked.consent, passId: card.passId, cafeId: cafe.id, consentAt: now, consentVersion: CONSENT_VERSION, updatedAt: now });
   }
   const meUrl = premium ? await meUrlOf(card.passId, deps) : null;
+  const tapUrl = await tapUrlOf(cafe, card.passId, deps);
   let link;
-  const ok = await walletCall(deps, 'createSaveLink', async () => { link = await walletOf(card, deps).createSaveLink({ ...card, meUrl }, branded(cafe, deps)); });
+  const ok = await walletCall(deps, 'createSaveLink', async () => { link = await walletOf(card, deps).createSaveLink({ ...card, meUrl, tapUrl }, branded(cafe, deps)); });
   if (!ok) {
     await deps.store.deleteCard(card.cardId);
     if (asked.consent) await deps.store.deleteCustomer(card.passId);
     if (apple) await deps.store.deleteApplePass(card.passId);
     return { ok: false, error: 'wallet_error' };
   }
-  return { ok: true, link };
+  // Tap to stamp: the customer ticked "remember this card on this phone".
+  const remember = body.tap === true && tapUrl ? { _cookie: await tapCookie(cafe.id, card.passId, deps) } : {};
+  return { ok: true, link, ...remember };
 }
 
 // ---------- stamping (at the till) ----------
@@ -228,7 +239,8 @@ const visitOf = (cafe, card, found, now, stamps) => (premiumOn(cafe, now) && fou
 /** The card as the wallet should show it: with the "Your details" link while that applies. */
 async function forWallet(card, cafe, found, deps) {
   const meUrl = premiumOn(cafe, deps.now()) || found.customer ? await meUrlOf(card.passId, deps) : null;
-  return meUrl ? { ...card, meUrl } : card;
+  const tapUrl = await tapUrlOf(cafe, card.passId, deps);
+  return { ...card, ...(meUrl ? { meUrl } : {}), ...(tapUrl ? { tapUrl } : {}) };
 }
 
 /** The scanned card and its pass's saved rewards (one database trip). */
@@ -338,6 +350,7 @@ async function stamp(body, deps) {
   const n = body.stamps === undefined ? 1 : body.stamps;
   if (!Number.isInteger(n) || n < 1 || n > MAX_STAMPS_AT_ONCE) return { ok: false, error: 'bad_stamps' };
   const saveMode = body.reward === 'save';
+  const fromTap = body.tap === true; // chosen from the tap list: that request is done once stamped
 
   return once(body, cafe, deps, async () => {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -355,7 +368,7 @@ async function stamp(body, deps) {
         const save = saveMode ? { expiresAt: now + cafe.saveDays * DAY_MS } : null;
         const full = { ...card, count: d.count, redeemed: true, lastStampAt: now };
         const fresh = { cardId: deps.newId(), cafeId: cafe.id, passId: card.passId, count: d.carry, redeemed: false, lastStampAt: now, wallet: card.wallet };
-        const saved = await deps.store.completeAndCarry(card, fresh, cafe.target, now, save, visitOf(cafe, card, found, now, n));
+        const saved = await deps.store.completeAndCarry(card, fresh, cafe.target, now, save, visitOf(cafe, card, found, now, n), fromTap);
         if (!saved) continue;
         const next = await forWallet({ ...fresh, saved }, cafe, found, deps);
         const synced = await walletCall(deps, 'markRedeemed', () => walletOf(card, deps).markRedeemed(full, next, branded(cafe, deps)));
@@ -365,7 +378,7 @@ async function stamp(body, deps) {
           ...passInfo(saved, cafe), walletSynced: synced,
         };
       }
-      if (!(await deps.store.stampIf(card, d.count, now, visitOf(cafe, card, found, now, n)))) continue; // changed under us: read again
+      if (!(await deps.store.stampIf(card, d.count, now, visitOf(cafe, card, found, now, n), fromTap))) continue; // changed under us: read again
       const updated = { ...card, count: d.count, lastStampAt: now };
       const saved = found.saved; // a stamp does not change saved rewards
       const shown = await forWallet({ ...updated, saved }, cafe, found, deps);
@@ -491,7 +504,7 @@ export const branded = (cafe, deps) => ({
 const publicView = (c, now) => ({
   id: c.id, name: c.name, target: c.target, reward: c.reward, color: c.color, logoUrl: c.logoUrl,
   saveMax: c.saveMax ?? 3, saveDays: c.saveDays ?? 30,
-  premium: premiumOn(c, now), open: isOpen(c, now),
+  premium: premiumOn(c, now), open: isOpen(c, now), tap: !!c.tapEnabled,
 });
 /** The owner's view adds the plan and its dates. */
 const ownerView = (c, deps) => {
@@ -500,6 +513,7 @@ const ownerView = (c, deps) => {
     ...publicView(branded(c, deps), now),
     plan: c.plan || 'basic', access: access(c, now), trialEndsAt: c.trialEndsAt ?? null, paidUntil: c.paidUntil ?? null,
     graceUntil: access(c, now) === 'grace' ? graceUntil(c) : null,
+    tapVersion: c.tapVersion ?? 1,
   };
 };
 
@@ -1046,3 +1060,108 @@ async function refreshIphone(card, cafe, deps) {
   await walletCall(deps, 'updateCount', () => deps.apple.updateCount(card, branded(cafe, deps)));
 }
 
+
+// ---------- tap to stamp (owner's decision 2026-12-25: plain NFC stickers, staff always confirm) ----------
+// A plain sticker at the till opens tap.html?c=<café>&v=<version>. The customer's phone holds a tap cookie
+// for their card (set when they join, or from the link on their card). The tap puts that card on the stamp
+// page's waiting list; staff check the short code on the customer's screen and confirm with the normal stamp.
+// A tap alone never adds a stamp.
+
+export const TAP_MS = 2 * 60 * 1000; // a request waits this long
+export const TAP_MAX_WAITING = 20; // per café
+const TAP_AGAIN_MS = 60 * 1000; // one tap per pass a minute
+const BELL_TICKET_MS = 60 * 1000; // the stamp page's ticket to listen for taps
+const TAP_COOKIE_RE = /^([0-9A-Z]{26})\.([0-9a-f]{40})$/;
+
+/** Compares two strings as hashes, so the time taken says nothing about either. */
+const sameSecret = async (a, b, deps) => (await deps.sha256Hex(String(a))) === (await deps.sha256Hex(String(b)));
+
+/** The tap cookie for a pass at a café: name tap_<café>, value "<pass>.<signature>". */
+async function tapCookie(cafeId, passId, deps) {
+  return { name: `tap_${cafeId}`, value: `${passId}.${await deps.tapSign(`tap:${cafeId}:${passId}`)}` };
+}
+/** The pass in this request's tap cookie for the café, if its signature is right. */
+async function passFromCookie(cafeId, deps) {
+  const m = TAP_COOKIE_RE.exec(String(deps.cookies?.[`tap_${cafeId}`] || ''));
+  if (!m || !deps.tapSign) return null;
+  return (await sameSecret(m[2], await deps.tapSign(`tap:${cafeId}:${m[1]}`), deps)) ? m[1] : null;
+}
+/** The "Use tap to stamp on this phone" link on a pass, while the café has tap to stamp on. */
+export async function tapUrlOf(cafe, passId, deps) {
+  if (!cafe.tapEnabled || !deps.tapSign || !deps.config.publicBase) return null;
+  return `${deps.config.publicBase}/tap-link.html#p=${passId}&t=${await deps.tapSign(`link:${passId}`)}`;
+}
+
+/** The customer tapped the sticker at the till. */
+async function tap(body, deps) {
+  const cafeId = String(body.cafe || '');
+  if (!CAFE_ID_RE.test(cafeId)) return { ok: false, error: 'unknown_cafe' };
+  const passId = await passFromCookie(cafeId, deps);
+  const { cafe, card } = await deps.store.tapContext(cafeId, passId);
+  if (!cafe) return { ok: false, error: 'unknown_cafe' };
+  const now = deps.now();
+  if (!cafe.tapEnabled || !deps.tapSign) return { ok: false, error: 'tap_off' };
+  if (String(body.v ?? '') !== String(cafe.tapVersion)) return { ok: false, error: 'old_sticker' };
+  if (access(cafe, now) === 'expired') return { ok: false, error: 'subscription_needed' };
+  if (!passId || !card) return { ok: false, error: 'no_card' };
+  const added = await deps.store.addTap({ passId, cafeId, cardId: card.cardId, at: now }, now - TAP_MS, now - TAP_AGAIN_MS, TAP_MAX_WAITING);
+  if (added === 'busy') return { ok: false, error: 'busy' };
+  if (added === 'added' && deps.ring) deps.ring(cafe.id);
+  return { ok: true, shortCode: formatShortCode(card.cardId), cafeName: cafe.name };
+}
+
+/** The link on a customer's card: remember this card on this phone (sets the tap cookie). */
+async function tapLink(body, deps) {
+  const pass = String(body.pass || '');
+  const t = String(body.t || '');
+  if (!deps.tapSign || !PASS_RE.test(pass) || !t) return { ok: false, error: 'bad_link' };
+  if (!(await sameSecret(t, await deps.tapSign(`link:${pass}`), deps))) return { ok: false, error: 'bad_link' };
+  const card = (await deps.store.cardsOfPass(pass)).find((c) => !c.redeemed);
+  if (!card) return { ok: false, error: 'bad_link' };
+  const cafe = await deps.store.getCafe(card.cafeId);
+  if (!cafe) return { ok: false, error: 'bad_link' };
+  if (!cafe.tapEnabled) return { ok: false, error: 'tap_off', cafeName: cafe.name };
+  return { ok: true, cafeName: cafe.name, shortCode: formatShortCode(card.cardId), _cookie: await tapCookie(cafe.id, pass, deps) };
+}
+
+/** The stamp page: who is waiting at the till, and a short-lived ticket to hear new taps. */
+async function tapRequests(body, deps) {
+  const { cafe, error: closed } = await tillCafe(body, deps);
+  if (closed) return closed;
+  if (!cafe.tapEnabled || !deps.tapSign) return { ok: true, tap: false, waiting: [] };
+  const now = deps.now();
+  const list = await deps.store.tapWaiting(cafe.id, now - TAP_MS);
+  const exp = now + BELL_TICKET_MS;
+  return {
+    ok: true, tap: true,
+    waiting: list.map((r) => ({ card: r.cardId, shortCode: formatShortCode(r.cardId), ageSec: Math.max(0, Math.round((now - r.at) / 1000)) })),
+    bell: `${cafe.id}.${exp}.${await deps.tapSign(`bell:${cafe.id}:${exp}`)}`,
+  };
+}
+
+/** Staff take a request off the list without stamping (not the customer at the till). */
+async function dismissTap(body, deps) {
+  const { cafe, error: closed } = await tillCafe(body, deps);
+  if (closed) return closed;
+  const parsed = parseCardInput(body.card);
+  if (!parsed?.cardId) return { ok: false, error: 'bad_code' };
+  await deps.store.dismissTap(cafe.id, parsed.cardId);
+  return { ok: true };
+}
+
+/** The owner turns tap to stamp on or off, or makes a new sticker link (older stickers stop working). */
+async function tapSettings(body, deps) {
+  const { cafe, error } = await ownedCafe(body, deps);
+  if (error) return { ok: false, error };
+  if (body.enabled !== undefined && typeof body.enabled !== 'boolean') return { ok: false, error: 'bad_request' };
+  if (body.enabled && !deps.tapSign) return { ok: false, error: 'tap_unavailable' };
+  const next = await deps.store.setTap(cafe.id, body.enabled, body.newLink === true);
+  return { ok: true, cafe: ownerView(next, deps) };
+}
+
+/** For the Worker's bell route: whether a stamp page's ticket is genuine and still fresh. Returns the café ID or null. */
+export async function checkBellTicket(ticket, deps) {
+  const m = /^([a-z0-9-]{2,40})\.(\d{10,16})\.([0-9a-f]{40})$/.exec(String(ticket || ''));
+  if (!m || !deps.tapSign || Number(m[2]) < deps.now()) return null;
+  return (await sameSecret(m[3], await deps.tapSign(`bell:${m[1]}:${m[2]}`), deps)) ? m[1] : null;
+}

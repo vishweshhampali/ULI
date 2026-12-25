@@ -4,6 +4,7 @@
 #   SA_KEY_JSON      Google service-account key JSON (Wallet)
 #   APPLE_PASS_CERT, APPLE_PASS_KEY, APPLE_APNS_KEY, APPLE_AUTH_SECRET   iPhone passes (docs/apple-wallet-setup.md)
 #   CUSTOMER_LINK_SECRET  Premium: signs each customer's "Your details" link (/me.html)
+#   TAP_COOKIE_SECRET     Tap to stamp: signs the tap cookie, the card's tap link and the stamp page's bell ticket
 #   ADMIN_EMAILS     comma-separated Google accounts that see service alerts on start.html
 #                    (a secret only so the operator's email is not in this public repo)
 name = "comeagain"
@@ -35,6 +36,15 @@ binding = "DB"
 database_name = "comeagain-eu"   # Western Europe (UK cafés); created 2026-12-12. The old Singapore database was deleted 2026-12-21
 database_id = "79bca8aa-2978-45f3-b10f-68ca525727f4"
 migrations_dir = "migrations"
+
+# Tap to stamp: one Durable Object per café rings its open stamp pages (SQLite-backed, so it runs on the Free plan).
+[[durable_objects.bindings]]
+name = "TAP_BELL"
+class_name = "TapBell"
+
+[[migrations]]
+tag = "v1-tap-bell"
+new_sqlite_classes = ["TapBell"]
 
 [triggers]
 crons = ["*/10 * * * *"]   # Premium messages every 10 minutes; hourly housekeeping (old retry IDs, counters, alerts, old Premium data)

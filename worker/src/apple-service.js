@@ -9,7 +9,7 @@
  * Requests about a pass carry "Authorization: ApplePass <token>", the pass's own secret.
  * Returns {name, response}: name is a route label for the timing log (never IDs).
  */
-import { branded, premiumOn, meUrlOf } from './core.js';
+import { branded, premiumOn, meUrlOf, tapUrlOf } from './core.js';
 
 const PASS_RE = /^[0-9A-Z]{26}$/;
 const DEVICE_RE = /^[A-Za-z0-9]{1,128}$/;
@@ -31,7 +31,8 @@ async function pkpass(passId, deps) {
   const logoPng = logo && logo[0] === 0x89 ? logo : null; // Apple takes PNG only; JPEG logos fall back to ours
   // Premium (or details still kept): the "Your details" link, and the latest offer if the customer wants offers.
   const meUrl = premiumOn(cafe, deps.now()) || found.customer ? await meUrlOf(passId, deps) : null;
-  const card = { ...found.card, ...(meUrl ? { meUrl } : {}), shared: found.customer, message: found.message };
+  const tapUrl = await tapUrlOf(cafe, passId, deps);
+  const card = { ...found.card, ...(meUrl ? { meUrl } : {}), ...(tapUrl ? { tapUrl } : {}), shared: found.customer, message: found.message };
   const bytes = await deps.apple.passFile({ card, cafe: branded(cafe, deps), saved, logoPng });
   return new Response(bytes, {
     headers: {
