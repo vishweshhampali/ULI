@@ -7,17 +7,27 @@
 <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
-<header class="topbar">
+<body class="doc">
+<header class="topbar site-top">
   <a class="wordmark" href="index.html"><img src="assets/mark.svg" alt="">Comeagain</a>
-  <a href="start.html" class="hint">Business sign in</a>
+  <nav>
+    <a class="hide-s" href="help.html">Help</a>
+    <a class="hide-s" href="index.html#pricing">Pricing</a>
+    <a class="signin" href="start.html">Business sign in</a>
+  </nav>
 </header>
+<div class="doc-head">
+<p class="eyebrow">For customers and businesses</p>
 <h1>Privacy</h1>
 <p>Comeagain stamp cards are built to know as little about you as possible. There is no app, no account and no sign-up.
 We never ask for your name, email or phone number, unless a <a href="#premium">Premium business</a> asks
 and you choose to share them.</p>
 <p class="hint">Last updated 26 December 2026 (who runs Comeagain, how to contact us, your rights, and what's stored on your device).</p>
+</div>
 
+<div class="doc-grid">
+<nav class="doc-toc" aria-label="On this page"></nav>
+<div class="doc-body">
 <h2 id="who">Who runs Comeagain</h2>
 <p>Comeagain is run by <strong>Vishwesh Hampali</strong>, who decides how the stamp card service handles data (the "controller" under
 UK data protection law). For details you choose to share with a Premium business, that business and Comeagain are joint controllers:
@@ -152,5 +162,13 @@ To close a business and delete its data, use <strong>Design → Close business</
 
 <h2>Open source</h2>
 <p>All the code is public, so anyone can check that it does what this page says.</p>
+</div>
+</div>
+
+<footer class="site-foot">
+  <span>© Comeagain</span>
+  <span><a href="help.html">Help</a> · <a href="index.html#pricing">Pricing</a> · <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="https://github.com/vishweshhampali/ULI">Open source</a> · <a href="mailto:vishweshhampali@gmail.com">Contact</a></span>
+</footer>
+<script src="doc.js" defer></script>
 </body>
 </html>

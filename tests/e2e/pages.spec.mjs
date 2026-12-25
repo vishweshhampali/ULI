@@ -871,7 +871,7 @@ test('help page answers the common questions', async ({ page }) => {
   await page.goto('/help.html');
   await page.getByText('A phone was lost, or someone left').click();
   await expect(page.getByText('Every phone and computer is signed out straight away')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'My dashboard' })).toHaveAttribute('href', 'start.html');
+  await expect(page.getByRole('link', { name: 'Business sign in' })).toHaveAttribute('href', 'start.html');
 });
 
 test('logos are always saved as PNG (Apple Wallet takes PNG only), even from a large noisy photo', async ({ page }) => {
@@ -1304,5 +1304,38 @@ test.describe('contact and who runs Comeagain', () => {
     await expect(page.getByText('law of England and Wales', { exact: false })).toBeVisible();
     await page.goto('/help.html');
     await expect(page.locator(`#contact a[href="mailto:${EMAIL}"]`)).toBeVisible();
+  });
+});
+
+test.describe('info pages look like the home page', () => {
+  for (const p of ['/help.html', '/privacy.html', '/terms.html']) {
+    test(`${p}: home header and footer, and an "On this page" list on laptops`, async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto(p);
+      await expect(page.locator('.site-top .signin')).toHaveAttribute('href', 'start.html');
+      await expect(page.locator('.site-foot a[href="privacy.html"]')).toBeVisible();
+      await expect(page.locator('.site-foot a[href^="mailto:"]')).toHaveText('Contact');
+      const toc = page.locator('.doc-toc a');
+      expect(await toc.count()).toBeGreaterThan(4);
+      // Every entry points at a heading or section on the page.
+      for (const href of await toc.evaluateAll((as) => as.map((a) => a.getAttribute('href')))) {
+        await expect(page.locator(href)).toHaveCount(1);
+      }
+    });
+  }
+
+  test('on phones the list is hidden and the help chips stay', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto('/help.html');
+    await expect(page.locator('.doc-toc')).toBeHidden();
+    await expect(page.locator('nav.toc a[href="#till"]')).toBeVisible();
+  });
+
+  test('customer pages sit on a white sheet on wide screens', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockApi(page, () => ({ ok: true, shortCode: SHORT, cafeName: 'Bean Bar' }));
+    await page.goto('/tap.html?c=cafe-a&v=1');
+    await expect(page.locator('main.sheet #code')).toHaveText(SHORT);
+    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(247, 245, 242)');
   });
 });

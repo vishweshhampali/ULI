@@ -8,7 +8,8 @@
 <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="customer">
+<main class="sheet">
 <!-- Opened from "Use tap to stamp on this phone" on a stamp card: tap-link.html#p=<pass>&t=<token>. -->
 <h1>Tap to stamp</h1>
 <p id="wait" class="muted">One moment…</p>
@@ -21,6 +22,7 @@
 </section>
 <p class="powered">Powered by <a href="index.html"><img src="assets/mark.svg" alt="">Comeagain</a></p>
 
+</main>
 <script type="module">
 import { call } from './api.js';
 const $ = (id) => document.getElementById(id);

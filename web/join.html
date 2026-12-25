@@ -20,7 +20,8 @@ button.apple { background: #000; color: #fff; }
 #tapRow input { margin-top: .2rem; width: 1.15rem; height: 1.15rem; flex: none; }
 </style>
 </head>
-<body>
+<body class="customer">
+<main class="sheet">
 <div class="brandhead"><div id="logo" class="initial">☕</div></div>
 <h1 id="title" style="text-align:center">Get your stamp card</h1>
 <p id="offer" class="offer"></p>
@@ -56,6 +57,7 @@ button.apple { background: #000; color: #fff; }
 Nothing that says who you are. <a href="privacy.html">Privacy</a></p>
 <p class="powered">Powered by <a href="index.html"><img src="assets/mark.svg" alt="">Comeagain</a></p>
 
+</main>
 <script type="module">
 import { call } from './api.js';
 import { applyTheme } from './brand.js';

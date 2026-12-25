@@ -7,11 +7,10 @@
 <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <style>
-  body { max-width: 38rem; }
   nav.toc { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0 1rem; }
-  nav.toc a { border: 1px solid var(--line); border-radius: 2rem; padding: .3rem .8rem; text-decoration: none; font-size: .9rem; }
+  nav.toc a { border: 1px solid var(--line); border-radius: 2rem; padding: .3rem .8rem; text-decoration: none; font-size: .9rem; background: #fff; }
   section { margin: 2rem 0; }
-  h2 { border-bottom: 2px solid var(--red); display: inline-block; padding-bottom: .15rem; }
+  @media (min-width: 56rem) { nav.toc { display: none; } }
   details { border-bottom: 1px solid var(--line); padding: .85rem 0; }
   summary { font-weight: 700; cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 1rem; }
   summary::after { content: "+"; color: var(--red); font-weight: 800; font-size: 1.2rem; line-height: 1; }
@@ -20,12 +19,18 @@
   details ol { padding-left: 1.2rem; }
 </style>
 </head>
-<body>
-<header class="topbar">
+<body class="doc">
+<header class="topbar site-top">
   <a class="wordmark" href="index.html"><img src="assets/mark.svg" alt="">Comeagain</a>
-  <a href="start.html" class="hint">My dashboard</a>
+  <nav>
+    <a class="hide-s" href="help.html">Help</a>
+    <a class="hide-s" href="index.html#pricing">Pricing</a>
+    <a class="signin" href="start.html">Business sign in</a>
+  </nav>
 </header>
 
+<div class="doc-head">
+<p class="eyebrow">For business owners</p>
 <h1>Help</h1>
 <p>Short answers for business owners.</p>
 <nav class="toc">
@@ -37,7 +42,11 @@
   <a href="#plans">Plans</a>
   <a href="#contact">Contact</a>
 </nav>
+</div>
 
+<div class="doc-grid">
+<nav class="doc-toc" aria-label="On this page"></nav>
+<div class="doc-body">
 <section id="till">
   <h2>At the till</h2>
   <details><summary>How do I give a stamp?</summary>
@@ -184,5 +193,13 @@
   <h2>Contact</h2>
   <p>Comeagain is run by Vishwesh Hampali. For anything this page doesn't answer, including data requests, email <a href="mailto:vishweshhampali@gmail.com">vishweshhampali@gmail.com</a>.</p>
 </section>
+</div>
+</div>
+
+<footer class="site-foot">
+  <span>© Comeagain</span>
+  <span><a href="help.html">Help</a> · <a href="index.html#pricing">Pricing</a> · <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="https://github.com/vishweshhampali/ULI">Open source</a> · <a href="mailto:vishweshhampali@gmail.com">Contact</a></span>
+</footer>
+<script src="doc.js" defer></script>
 </body>
 </html>

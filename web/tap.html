@@ -12,13 +12,14 @@
 .center { text-align: center; }
 </style>
 </head>
-<body>
+<body class="customer">
+<main class="sheet">
 <!-- Opened by the NFC sticker at the till: tap.html?c=<business>&v=<sticker version>. -->
 <h1 id="title" class="center">Tap to stamp</h1>
 <p id="wait" class="muted center">One moment…</p>
 <section id="ok" class="hidden center">
   <p>Show this to staff:</p>
-  <div id="code" class="code"></div>
+  <div class="codebox"><div id="code" class="code"></div></div>
   <p class="muted">Staff check the code and add your stamp. Nothing is added until they confirm.</p>
 </section>
 <section id="fallback" class="hidden">
@@ -28,6 +29,7 @@
 </section>
 <p class="powered">Powered by <a href="index.html"><img src="assets/mark.svg" alt="">Comeagain</a></p>
 
+</main>
 <script type="module">
 import { call } from './api.js';
 const $ = (id) => document.getElementById(id);

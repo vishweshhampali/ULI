@@ -16,7 +16,8 @@ form select, form input[type=text], form input[type=email] { width: 100%; }
 #visits li { color: var(--grey); }
 </style>
 </head>
-<body>
+<body class="customer">
+<main class="sheet">
 <div class="brandhead"><div id="logo" class="initial">☕</div></div>
 <h1 id="title" style="text-align:center">Your details</h1>
 <div id="msg" class="msg hidden"></div>
@@ -51,6 +52,7 @@ form select, form input[type=text], form input[type=email] { width: 100%; }
 </section>
 <p class="powered">Powered by <a href="index.html"><img src="assets/mark.svg" alt="">Comeagain</a></p>
 
+</main>
 <script type="module">
 import { call } from './api.js';
 import { applyTheme } from './brand.js';

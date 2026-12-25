@@ -361,3 +361,8 @@ Owner's decisions: off by default and switched on per business; Workers Free pla
 - The Worker counts its own requests, and the tap doorbell's (each ring and each stamp-page connection), in memory. It adds them to today's counters every 20 requests or after a minute, which is about one database write per 20 requests. The batch write uses its own store, so it never shows up in the trip counts. Counts lost when Cloudflare stops an instance mean the figure runs slightly low. Nothing about who made a request is counted.
 - The admin page shows today's use against both limits, in red past 70%. The 10-minute cron sends a service alert once a day when either count passes 70%.
 - Not counted: requests that only serve a static page (free on Cloudflare), and the stamp page's keep-alive pings, which Cloudflare answers without waking the Durable Object.
+
+## Help, privacy, terms and customer pages match the home page (2026-12-26)
+- Help, privacy and terms now use the home page's header (Help, Pricing, Business sign in) and footer, a soft heading band, and bigger type on laptops.
+- On wide screens a sticky "On this page" list sits beside the text and marks the section being read. web/doc.js builds it from the headings, so new sections appear in it automatically. On phones the list is hidden; help keeps its chips.
+- The join, tap, card link and "your details" pages are unchanged on phones, where customers use them. On wide screens they sit on a white sheet over the home page's warm grey, so they don't look like a bare column.
