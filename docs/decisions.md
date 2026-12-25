@@ -288,7 +288,7 @@ Cloudflare Workers + D1 for the live backend.
 - **Branding:** a small "Powered by Comeagain" stays at the bottom of the join page, poster and table cards. Cards without a café logo now show a neutral cup (`assets/default-logo.png`) instead of the Comeagain mark. An admin button re-sends every café design.
 
 ## Admin page separate from the café dashboard (2026-12-13)
-- **Owner's decision:** the operator's view (every café, plans and payments, alerts, design refresh) moved out of `start.html` into `admin.html`, with its own "Admin" link on the home page next to "Café owner sign in". `mycafes` now returns only the signed-in owner's own cafés, even for an admin. Alerts come with `admincafes`.
+- **Owner's decision:** the operator's view (every café, plans and payments, alerts, design refresh) moved out of `start.html` into `admin.html`, with its own "Admin" link on the home page next to "Café owner sign in" (link removed 2026-12-25, see below). `mycafes` now returns only the signed-in owner's own cafés, even for an admin. Alerts come with `admincafes`.
 - Google only returns sign-ins to the registered `/start.html`, so `admin.html` signs in through it: it sets `oauthFor=admin`, and `start.html` stores the result under its own key (`comeagainAdminSession`) and goes straight back to `admin.html`. A non-admin account that signs in there is signed out again.
 - **Owner's decision:** the live database was emptied the same day (11 test cafés, 14 cards, sign-ins, alerts) for a clean start. Passes already in people's Google Wallets stay on their phones but no longer update.
 
@@ -309,3 +309,9 @@ Cloudflare Workers + D1 for the live backend.
 - **Raising the stamp target:** the dashboard warns when customers already have complete cards.
 - **Grace days (owner's decision):** for 7 days after the trial or payment ends (`access` = 'grace'), existing cards can still be stamped, undone, redeemed and saved, but no new cards are made and Premium is off. The dashboard, stamp page and admin page show the end date. After that, it's 'expired' as before.
 - **2026-12-21 (owner's decision):** the old Singapore database (`stamp-card`, 71998a17…) was deleted. It had been unused since the move to `comeagain-eu`.
+
+## Honest wording (2026-12-25)
+- **Owner's decision:** the home page no longer says the card "never gets lost". A deleted pass can't be brought back with its stamps, so the line now says only that the card stays in the phone's wallet.
+- "No customer data at all" becomes "no personal details about your customers" (home page and dashboard plan). A card still has a random number, a count and times, and iPhone passes keep Apple's device ID and push token, so "no data" wasn't true. The privacy page now says cards are built to know "as little about you as possible", and the help page says only Basic customers never give a name, number or email.
+- Pricing, help, terms and the dashboard say the same thing about paying: "Card payments aren't live yet: before your free month ends, we'll email you how to pay."
+- **Owner's decision, reversing part of 2026-12-13:** the "Admin" link is gone from the home page footer, so the public site doesn't point visitors at the operator's sign-in. `admin.html` works as before, opened directly.

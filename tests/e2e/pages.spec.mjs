@@ -1005,3 +1005,32 @@ test.describe('customer page (me.html)', () => {
     await expect(page.locator('#main')).toBeHidden();
   });
 });
+
+test.describe('public pages: honest wording', () => {
+  const pages = ['/index.html', '/start.html', '/help.html', '/terms.html', '/privacy.html', '/join.html'];
+
+  test('no page promises what the service does not do', async ({ page }) => {
+    for (const p of pages) {
+      await page.goto(p);
+      const text = (await page.content()).toLowerCase();
+      expect(text, p).not.toContain('never gets lost');
+      expect(text, p).not.toContain('no customer data at all');
+      expect(text, p).not.toContain('being set up');
+    }
+  });
+
+  test('home page: the wallet line, payment line and no Admin link', async ({ page }) => {
+    await page.goto('/index.html');
+    await expect(page.getByText("No app and no phone number. They scan your poster, tap Add, and the card stays in their phone's wallet.")).toBeVisible();
+    await expect(page.locator('#pricing')).toContainText("Card payments aren't live yet: before your free month ends, we'll email you how to pay.");
+    await expect(page.locator('#pricing')).toContainText('no personal details about your customers');
+    await expect(page.locator('footer a[href="admin.html"]')).toHaveCount(0);
+  });
+
+  test('help and terms say the same about paying as the home page', async ({ page }) => {
+    for (const p of ['/help.html', '/terms.html']) {
+      await page.goto(p);
+      expect(await page.content(), p).toContain("Card payments aren't live yet: before your free month ends, we'll email you how to pay.");
+    }
+  });
+});
