@@ -919,6 +919,54 @@ test.describe('plans and Premium (dashboard)', () => {
     await expect(page.getByRole('tab', { name: 'Insights' })).toBeVisible();
   });
 
+  test('Poster tab: copy the join link; no Write to sticker without Web NFC', async ({ page }) => {
+    const cafe = { ...base, plan: 'basic', premium: false, open: true, access: 'trial', trialEndsAt: Date.now() + 20 * DAY, paidUntil: null };
+    await page.addInitScript(() => {
+      window.copied = [];
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.copied.push(t); } } });
+    });
+    await signedIn(page);
+    await mockApi(page, (b) => ({ mycafes: { ok: true, email: 'owner@example.com', cafes: [cafe] }, cafecards: summary })[b.action]);
+    await page.goto('/start.html');
+    await page.getByRole('tab', { name: 'Poster' }).click();
+    const link = new URL(`/join.html?c=${cafe.id}`, page.url()).href; // this site's own address
+    await expect(page.locator('#joinLink')).toHaveText(link);
+    await page.getByRole('button', { name: 'Copy link' }).click();
+    await expect(page.locator('#copyMsg')).toHaveText('Copied.');
+    expect(await page.evaluate(() => window.copied)).toEqual([link]);
+    await expect(page.locator('#nfcBox')).toContainText("Don't lock the sticker.");
+    await expect(page.getByRole('button', { name: 'Write to sticker' })).toBeHidden();
+  });
+
+  test('Poster tab with Web NFC: writes the join link unlocked, and explains a refusal', async ({ page }) => {
+    const cafe = { ...base, plan: 'basic', premium: false, open: true, access: 'trial', trialEndsAt: Date.now() + 20 * DAY, paidUntil: null };
+    await page.addInitScript(() => {
+      window.nfc = { writes: [], locked: false, fail: null };
+      window.NDEFReader = class {
+        async write(msg, opts) {
+          if (window.nfc.fail) throw new DOMException('no', window.nfc.fail);
+          window.nfc.writes.push({ msg, overwrite: opts?.overwrite });
+        }
+        async makeReadOnly() { window.nfc.locked = true; }
+      };
+    });
+    await signedIn(page);
+    await mockApi(page, (b) => ({ mycafes: { ok: true, email: 'owner@example.com', cafes: [cafe] }, cafecards: summary })[b.action]);
+    await page.goto('/start.html');
+    await page.getByRole('tab', { name: 'Poster' }).click();
+    const link = new URL(`/join.html?c=${cafe.id}`, page.url()).href;
+    await page.getByRole('button', { name: 'Write to sticker' }).click();
+    await expect(page.locator('#nfcMsg')).toContainText('Done.');
+    const nfc = await page.evaluate(() => window.nfc);
+    expect(nfc.writes).toEqual([{ msg: { records: [{ recordType: 'url', data: link }] }, overwrite: true }]);
+    expect(nfc.locked).toBe(false);
+
+    await page.evaluate(() => { window.nfc.fail = 'NotAllowedError'; });
+    await page.getByRole('button', { name: 'Write to sticker' }).click();
+    await expect(page.locator('#nfcMsg')).toContainText('NFC was refused.');
+    await expect(page.getByRole('button', { name: 'Write to sticker' })).toBeEnabled();
+  });
+
   test('after the trial: a banner, and the plan says stamps are paused', async ({ page }) => {
     const cafe = { ...base, plan: 'basic', premium: false, open: false, access: 'expired', trialEndsAt: Date.now() - DAY, paidUntil: null };
     await signedIn(page);

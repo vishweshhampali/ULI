@@ -251,6 +251,23 @@
     <p class="hint">No printer? Download the PDF and send it to any print shop.</p>
     <p class="hint">Or share the join link (for your website or social media):</p>
     <div id="joinLink" class="linkbox"></div>
+    <button id="copyJoin" type="button" class="secondary">Copy link</button>
+    <p id="copyMsg" class="hint" role="status"></p>
+    <div class="panel" id="nfcBox">
+      <h2>NFC sticker (optional)</h2>
+      <p class="hint">Put an NFC sticker beside your poster and customers can tap it with their phone instead of scanning.
+        It opens the same join link as the QR code, so keep the poster up for everyone else.</p>
+      <ol class="hint">
+        <li>Buy plain NFC stickers that hold a web link (NTAG213 or NTAG215 are fine).</li>
+        <li>On your phone, install any NFC writing app.</li>
+        <li>Copy the link above. In the app, choose to write a web link (URL), paste it and hold a sticker to the back of your phone.</li>
+        <li>Test it: tap the sticker with another phone. It should open your join page.</li>
+      </ol>
+      <button id="nfcWrite" type="button" class="hidden">Write to sticker</button>
+      <p id="nfcMsg" class="hint" role="status"></p>
+      <p class="hint"><strong>Don't lock the sticker.</strong> Leave it rewritable: the link holds this website's address,
+        so if the address ever changes you'll need to write the new link to your stickers.</p>
+    </div>
   </div>
 
   <div data-panel="customers" class="hidden narrow">
@@ -643,6 +660,48 @@ function toCsv(cards) {
   return '﻿' + rows.map((r) => r.join(',')).join('\r\n') + '\r\n';
 }
 
+// The join link, built from this site's own address (never a fixed one), as on the poster's QR code.
+const joinUrl = () => `${here}join.html?c=${encodeURIComponent(current.id)}`;
+
+$('copyJoin').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(joinUrl());
+    $('copyMsg').textContent = 'Copied.';
+  } catch {
+    // No clipboard access: select the link so it can be copied by hand.
+    getSelection().selectAllChildren($('joinLink'));
+    $('copyMsg').textContent = 'Couldn\'t copy. The link is selected: copy it by hand.';
+  }
+});
+
+// Chrome on Android can write the sticker itself (Web NFC). Other browsers use an app, as the steps say.
+$('nfcWrite').classList.toggle('hidden', !('NDEFReader' in window));
+const NFC_ERRORS = {
+  NotAllowedError: 'NFC was refused. Allow NFC for this site in Chrome (tap the icon by the address), check NFC is on in your phone\'s settings, then try again.',
+  NotSupportedError: 'This phone can\'t write NFC stickers here. Use an NFC app instead (steps above).',
+  NotReadableError: 'NFC isn\'t available. Check NFC is on in your phone\'s settings, then try again.',
+  NetworkError: 'The sticker moved away before it was written. Hold it still against the back of your phone and try again.',
+  NoModificationAllowedError: 'This sticker is locked, so it can\'t be changed. Use a new sticker.',
+  AbortError: 'No sticker found. Tap Write to sticker and hold one to the back of your phone.',
+};
+$('nfcWrite').addEventListener('click', async () => {
+  const btn = $('nfcWrite');
+  btn.disabled = true;
+  $('nfcMsg').textContent = 'Hold a sticker to the back of your phone…';
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 60000);
+  try {
+    // Written as a plain web link and left unlocked (no makeReadOnly), so it can be rewritten later.
+    await new NDEFReader().write({ records: [{ recordType: 'url', data: joinUrl() }] }, { overwrite: true, signal: stop.signal });
+    $('nfcMsg').textContent = 'Done. Tap the sticker with another phone to check it opens your join page.';
+  } catch (e) {
+    $('nfcMsg').textContent = NFC_ERRORS[e?.name] || 'Couldn\'t write the sticker. Try again, or use an NFC app (steps above).';
+  } finally {
+    clearTimeout(timer);
+    btn.disabled = false;
+  }
+});
+
 function tab(name) {
   document.querySelectorAll('[role=tab]').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
   document.querySelectorAll('[data-panel]').forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== name));
@@ -719,7 +778,8 @@ function showCafe(id) {
   $('checklist').classList.add('hidden');
   lastSummary = null;
   $('closeName').value = '';
-  $('joinLink').textContent = `${here}join.html?c=${encodeURIComponent(current.id)}`;
+  $('joinLink').textContent = joinUrl();
+  $('copyMsg').textContent = $('nfcMsg').textContent = '';
   $('stampLink').href = `${here}stamp.html?cafe=${encodeURIComponent(current.id)}`;
   ['tCustomers', 'tCollecting', 'tStamps', 'tRewards', 'tSaved'].forEach((k) => { $(k).textContent = '–'; });
   $('expired').classList.toggle('hidden', current.access !== 'expired' && current.access !== 'grace');

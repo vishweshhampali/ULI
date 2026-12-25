@@ -322,3 +322,8 @@ Cloudflare Workers + D1 for the live backend.
 - A full 26-character ID counts as a scan after 300 ms with no more keys, so scanners that send no Enter work. The page uses the same rules as the server's code check (upper case, O as 0, I and L as 1).
 - **Staff always confirm.** A scan only opens the confirm screen. For 1.5 s after that, Enter is swallowed and the focused element is cleared, so the scanner's own Enter (or a second scan) can't press "Confirm stamp".
 - After "Next customer", the code box is focused again (no camera) or the page is listening (camera).
+
+## NFC sticker for joining (2026-12-25)
+- An ordinary NFC sticker beside the poster can hold the same `join.html?c=…` link as the QR code. The QR code stays the main route, because not every phone reads NFC.
+- Dashboard → Poster shows the join link with a Copy button and short steps for writing it with any NFC app. Where the browser has `NDEFReader` (Chrome on Android), a "Write to sticker" button writes it as one URL record. It's hidden elsewhere. Refusals and errors (permission, NFC off, sticker moved away or locked, no sticker within 60 s) each get a plain message.
+- Stickers are never locked (no `makeReadOnly`), and the page says why: the link is built from the site's current address (`new URL('.', location.href)`, as on the poster), so if the address changes, for example to our own domain, stickers must be rewritten.
