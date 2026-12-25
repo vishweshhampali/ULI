@@ -26,7 +26,7 @@
   <button id="switchCam" class="secondary hidden" type="button">Switch camera</button>
   <div id="camMsg" class="muted"></div>
   <form id="manual">
-    <label class="muted" for="code">Or type the code under the QR</label>
+    <label class="muted" for="code" id="codeLabel">Or type the code under the QR</label>
     <input id="code" inputmode="text" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH" maxlength="40">
     <button type="submit" class="secondary">Use code</button>
   </form>
@@ -151,17 +151,81 @@ const fmt = (raw) => {
   return s.length > 4 ? `${s.slice(0, 4)}-${s.slice(4)}` : s;
 };
 
+// USB and Bluetooth QR scanners type the card ID like a keyboard, usually followed by Enter.
+// The same rules as the server's code check: upper case, no spaces or dashes, O read as 0, I and L as 1.
+const asFullId = (raw) => {
+  const s = String(raw).toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  return /^[0-9A-HJKMNP-TV-Z]{26}$/.test(s) ? s : null;
+};
+const SCAN_IDLE_MS = 300; // a full ID with no more keys for this long counts as a scan, even without Enter
+let noCamera = null; // null until checked
+let typed = ''; // keys typed while no box has focus (a scanner, with the camera on)
+let typedTimer = null;
+let enterGuardUntil = 0; // a scan's own Enter must never press "Confirm stamp"
+
+function takeCode(code) {
+  clearTimeout(typedTimer);
+  typed = '';
+  code = code.trim();
+  if (!code) return;
+  scanner?.stop();
+  askConfirm(code);
+}
+
+// With the camera on, a scanner's keys land on the page, not in the box. Collect them there, so the
+// box never needs a tap and the on-screen keyboard never opens on a phone.
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && Date.now() < enterGuardUntil) { e.preventDefault(); e.stopPropagation(); return; }
+  if ($('scan').classList.contains('hidden') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target instanceof Element && e.target.closest('input, textarea, select')) return; // the box handles its own keys
+  if (e.key === 'Enter') {
+    if (typed) { e.preventDefault(); takeCode(typed); }
+    return;
+  }
+  if (e.key === 'Backspace') typed = typed.slice(0, -1);
+  else if (e.key.length === 1 && /[0-9A-Za-z-]/.test(e.key)) typed += e.key;
+  else return;
+  e.preventDefault();
+  $('code').value = typed;
+  clearTimeout(typedTimer);
+  typedTimer = setTimeout(() => { if (asFullId(typed)) takeCode(typed); }, SCAN_IDLE_MS);
+}, true);
+
+// Typed or scanned into the box: a full card ID goes through even if the scanner sends no Enter.
+$('code').addEventListener('input', () => {
+  clearTimeout(typedTimer);
+  const v = $('code').value;
+  if (asFullId(v)) typedTimer = setTimeout(() => { if ($('code').value === v) takeCode(v); }, SCAN_IDLE_MS);
+});
+
+function readyForCode() {
+  if (noCamera) $('code').focus();
+  else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+}
+
 async function startScanning() {
   current = null;
   for (const k of Object.keys(timings)) delete timings[k]; // speed check: one customer at a time
+  clearTimeout(typedTimer);
+  typed = '';
   $('code').value = '';
   showOnly('scan');
+  if (noCamera === null) noCamera = !(await QrScanner.hasCamera().catch(() => false));
+  if (noCamera) {
+    // A till or laptop with no camera: a USB scanner or the keyboard types into the code box.
+    $('video').classList.add('hidden');
+    $('switchCam').classList.add('hidden');
+    $('camMsg').textContent = 'Scan with your QR scanner, or type the code';
+    $('codeLabel').textContent = 'Card code';
+    readyForCode();
+    return;
+  }
+  readyForCode();
   if (!scanner) {
     scanner = new QrScanner($('video'), (res) => {
       const data = (res.data || '').trim();
       if (!data) return; // ignore empty decodes, keep scanning
-      scanner.stop();
-      askConfirm(data);
+      takeCode(data);
     }, {
       returnDetailedScanResult: true,
       highlightScanRegion: true,
@@ -225,6 +289,9 @@ async function loadInfo(card) {
 
 function askConfirm(card) {
   current = card;
+  // Staff always confirm: the Enter a scanner sends after the code (or a second scan) must not press a button.
+  enterGuardUntil = Date.now() + 1500;
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   $('confirmCode').textContent = fmt(card);
   $('doStamp').disabled = false;
   setHowMany(1);
@@ -266,10 +333,7 @@ $('switchCam').addEventListener('click', async () => {
 
 $('manual').addEventListener('submit', (e) => {
   e.preventDefault();
-  const code = $('code').value.trim();
-  if (!code) return;
-  scanner?.stop();
-  askConfirm(code);
+  takeCode($('code').value);
 });
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;

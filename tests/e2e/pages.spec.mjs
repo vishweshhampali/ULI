@@ -62,7 +62,8 @@ test.describe('stamp page', () => {
     const requests = await mockApi(page, () => ({ ok: true, walletSynced: true, card: card(4) }));
     await openStamp(page);
     // No camera in the test browser: the page must say so and still work.
-    await expect(page.getByText('Camera unavailable')).toBeVisible();
+    await expect(page.getByText('Scan with your QR scanner, or type the code')).toBeVisible();
+    await expect(page.locator('#video')).toBeHidden();
     await expect(page.getByRole('button', { name: 'Switch camera' })).toBeHidden();
 
     await page.getByPlaceholder('ABCD-EFGH').fill('7k3q-w9xb');
@@ -80,6 +81,55 @@ test.describe('stamp page', () => {
 
     await page.getByRole('button', { name: 'Next customer' }).click();
     await expect(page.getByPlaceholder('ABCD-EFGH')).toHaveValue('');
+  });
+
+  test('no camera: a USB scanner types into the focused box; a full ID goes through without Enter, and its Enter never confirms', async ({ page }) => {
+    const requests = await mockApi(page, () => ({ ok: true, walletSynced: true, card: card(4) }));
+    await openStamp(page);
+    await expect(page.locator('#code')).toBeFocused();
+    await page.keyboard.type(CARD.toLowerCase(), { delay: 5 }); // no Enter
+    await expect(page.locator('#confirmCode')).toHaveText(SHORT);
+    await page.keyboard.press('Enter'); // the scanner's late Enter
+    await page.waitForTimeout(300);
+    expect(requests).toHaveLength(0); // staff always confirm
+    await expect(page.getByRole('button', { name: 'Confirm stamp' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Confirm stamp' }).click();
+    expect(requests[0]).toMatchObject({ action: 'stamp', card: CARD.toLowerCase() });
+    await page.getByRole('button', { name: 'Next customer' }).click();
+    await expect(page.locator('#code')).toBeFocused(); // ready for the next scan
+    await expect(page.locator('#code')).toHaveValue('');
+    await page.keyboard.type(CARD + '\n', { delay: 5 }); // a scanner that sends Enter
+    await expect(page.locator('#confirmCode')).toHaveText(SHORT);
+    await page.waitForTimeout(300);
+    expect(requests).toHaveLength(1);
+  });
+
+  test('with a camera: a USB scanner works without tapping the box, and never confirms', async ({ page }) => {
+    await page.addInitScript(() => {
+      // A phone with a camera that this test can't open.
+      navigator.mediaDevices.enumerateDevices = async () => [{ kind: 'videoinput', deviceId: 'cam1', label: 'Back camera', groupId: 'g' }];
+      navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('denied', 'NotAllowedError'); };
+    });
+    const requests = await mockApi(page, () => ({ ok: true, walletSynced: true, card: card(4) }));
+    await openStamp(page);
+    await expect(page.getByText('Camera unavailable')).toBeVisible();
+    await expect(page.locator('#video')).toBeVisible();
+    await expect(page.locator('#code')).not.toBeFocused(); // no on-screen keyboard
+    await page.keyboard.type(CARD + '\n', { delay: 5 });
+    await expect(page.locator('#confirmCode')).toHaveText(SHORT);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(300);
+    expect(requests).toHaveLength(0);
+
+    await page.getByRole('button', { name: 'Confirm stamp' }).click();
+    await expect(page.locator('#resultMsg')).toHaveText('Stamped.');
+    expect(requests[0]).toMatchObject({ action: 'stamp', card: CARD });
+    await page.getByRole('button', { name: 'Next customer' }).click();
+    await expect(page.locator('#code')).not.toBeFocused();
+    await page.keyboard.type(CARD, { delay: 5 }); // this scanner sends no Enter
+    await expect(page.locator('#confirmCode')).toHaveText(SHORT);
+    expect(requests).toHaveLength(1);
   });
 
   test('a mistaken stamp can be undone: Undo takes back the same number', async ({ page }) => {

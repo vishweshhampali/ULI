@@ -315,3 +315,10 @@ Cloudflare Workers + D1 for the live backend.
 - "No customer data at all" becomes "no personal details about your customers" (home page and dashboard plan). A card still has a random number, a count and times, and iPhone passes keep Apple's device ID and push token, so "no data" wasn't true. The privacy page now says cards are built to know "as little about you as possible", and the help page says only Basic customers never give a name, number or email.
 - Pricing, help, terms and the dashboard say the same thing about paying: "Card payments aren't live yet: before your free month ends, we'll email you how to pay."
 - **Owner's decision, reversing part of 2026-12-13:** the "Admin" link is gone from the home page footer, so the public site doesn't point visitors at the operator's sign-in. `admin.html` works as before, opened directly.
+
+## Stamping without a camera (2026-12-25)
+- USB and Bluetooth QR scanners type the card ID like a keyboard, usually followed by Enter. With no camera (`QrScanner.hasCamera()` false), the stamp page hides the video, says "Scan with your QR scanner, or type the code" and keeps the code box focused.
+- With a camera, a scanner works too without tapping the box: keys typed while no box has focus are collected by the page and shown in the box. The box is never focused for this, so phones don't open the on-screen keyboard.
+- A full 26-character ID counts as a scan after 300 ms with no more keys, so scanners that send no Enter work. The page uses the same rules as the server's code check (upper case, O as 0, I and L as 1).
+- **Staff always confirm.** A scan only opens the confirm screen. For 1.5 s after that, Enter is swallowed and the focused element is cleared, so the scanner's own Enter (or a second scan) can't press "Confirm stamp".
+- After "Next customer", the code box is focused again (no camera) or the page is listening (camera).
