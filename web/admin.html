@@ -9,6 +9,7 @@
 <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <style>
+  #usage .warn { color: var(--red); font-weight: 700; }
   .adminTag { background: #1a1a1a; color: #fff; font-size: .7rem; font-weight: 800; letter-spacing: .06em; padding: .2rem .5rem; border-radius: .3rem; margin-left: .5rem; vertical-align: middle; }
 </style>
 </head>
@@ -35,6 +36,13 @@
 <section id="admin" class="hidden">
   <h1>All businesses</h1>
   <div id="alerts"></div>
+  <div class="panel" id="usage">
+    <h2>Free plan use today</h2>
+    <p class="hint" id="usageWorker"></p>
+    <p class="hint" id="usageBell"></p>
+    <p class="hint" id="usageNote">Cloudflare's Free plan allows these per day, reset at midnight UTC. Past a limit, requests fail
+      until then. Counts run slightly low (sent in batches of 20).</p>
+  </div>
   <div class="panel">
     <p class="hint" id="adminTotals"></p>
     <button id="adminRefresh" type="button" class="secondary">Refresh all card designs</button>
@@ -106,6 +114,20 @@ function renderAlerts(alerts) {
   box.append(card);
 }
 
+function renderUsage(u) {
+  if (!u) return;
+  const line = (n, limit, label) => {
+    const pct = Math.round((n / limit) * 100);
+    return { text: `${label}: ${n.toLocaleString('en-GB')} of ${limit.toLocaleString('en-GB')} (${pct}%)`, warn: n >= limit * u.warnAt };
+  };
+  const w = line(u.worker, u.limits.worker, 'Worker requests');
+  const b = line(u.bell, u.limits.bell, 'Tap doorbell (Durable Object) requests');
+  $('usageWorker').textContent = w.text;
+  $('usageBell').textContent = b.text;
+  $('usage').classList.toggle('alert', w.warn || b.warn);
+  for (const [id, x] of [['usageWorker', w], ['usageBell', b]]) $(id).classList.toggle('warn', x.warn);
+}
+
 async function load() {
   const res = await api({ action: 'admincafes' });
   if (res.error === 'signin') return;
@@ -115,6 +137,7 @@ async function load() {
   $('signout').classList.remove('hidden');
   show('admin');
   renderAlerts(res.alerts || []);
+  renderUsage(res.usage);
   const p = res.premium;
   $('adminTotals').textContent = `${res.cafes.length} businesses. Premium, all businesses: ${p.optedIn} customers sharing, ${p.offers} want offers, `
     + `${p.visits30} visits and ${p.messagesSent30} messages in 30 days.`;

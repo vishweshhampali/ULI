@@ -762,8 +762,11 @@ async function adminCafes(body, deps) {
     id: c.id, name: c.name, ownerEmail: c.ownerEmail, plan: c.plan, access: access(c, now), graceUntil: graceUntil(c),
     trialEndsAt: c.trialEndsAt, paidUntil: c.paidUntil, createdAt: c.createdAt,
   }));
-  const [premium, alerts] = await Promise.all([deps.store.premiumTotals(now - 30 * DAY_MS), deps.store.recentAlerts(now - ALERTS_SHOWN_MS)]);
-  return { ok: true, email, cafes, premium, alerts };
+  const day = usageDay(now);
+  const [premium, alerts, used] = await Promise.all([
+    deps.store.premiumTotals(now - 30 * DAY_MS), deps.store.recentAlerts(now - ALERTS_SHOWN_MS), deps.store.usageOn(day),
+  ]);
+  return { ok: true, email, cafes, premium, alerts, usage: { day, ...used, limits: FREE_LIMITS, warnAt: USAGE_WARN } };
 }
 
 /** The operator re-sends every café's card design to Google Wallet (e.g. after the default logo changed). */
@@ -974,7 +977,30 @@ export async function processMessages(deps, limit = MESSAGE_BATCH) {
 /** The cron (every 10 minutes): queued messages; housekeeping once an hour. */
 export async function runCron(deps, now, { housekeeping = true } = {}) {
   await processMessages(deps, MESSAGE_BATCH);
+  await checkUsage(deps, now);
   if (housekeeping) await deps.store.cleanup(now);
+}
+
+// ---------- Free plan use (owner's decision 2026-12-25: Workers Free plan always) ----------
+// Cloudflare's Free plan allows 100,000 Worker requests a day and 100,000 Durable Object requests a day
+// (reset at midnight UTC). Going over doesn't bill: requests fail. index.js counts both (in batches, so it
+// costs about one database write per 20 requests); the admin page shows them, and an alert goes out at 70%.
+export const FREE_LIMITS = { worker: 100000, bell: 100000 };
+export const USAGE_WARN = 0.7;
+/** Cloudflare's day: the UTC date, as YYYY-MM-DD. */
+export const usageDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+async function checkUsage(deps, now) {
+  const day = usageDay(now);
+  const used = await deps.store.usageOn(day);
+  for (const [k, label] of [['worker', 'Worker requests'], ['bell', 'tap doorbell (Durable Object) requests']]) {
+    const limit = FREE_LIMITS[k];
+    if (used[k] < limit * USAGE_WARN) continue;
+    await alert(deps, `usage:${k}:${day}`, `Near the Free plan's daily limit: ${label}`,
+      `${used[k].toLocaleString('en-GB')} ${label} so far today (UTC), of ${limit.toLocaleString('en-GB')} allowed a day on Cloudflare's Free plan.\n` +
+      'Past the limit, requests fail until midnight UTC: stamping and joining stop working. ' +
+      'Check what is using them (Cloudflare dashboard), or move to the Workers Paid plan ($5 a month).');
+  }
 }
 
 // ---------- the customer's own page (/me.html): see, change or delete what they shared ----------

@@ -8,7 +8,7 @@
  * Bindings (wrangler.toml / secrets): DB, ISSUER_ID, SA_KEY_JSON*,
  * GOOGLE_CLIENT_ID, PAGES_BASE, ALLOWED_ORIGINS (optional; none set: same-origin only), ADMIN_EMAILS.   (* = secret, never in the repo)
  */
-import { handleRequest, base32Encode, runCron, checkBellTicket } from './core.js';
+import { handleRequest, base32Encode, runCron, checkBellTicket, usageDay } from './core.js';
 import { D1Store } from './store.js';
 import { GoogleWalletProvider } from './wallet.js';
 import { AppleWalletProvider, appleConfigured } from './apple.js';
@@ -49,6 +49,23 @@ function makeTimer() {
 }
 
 const MAX_BODY = 300 * 1024;
+
+/**
+ * Free plan use: Worker requests and tap doorbell (Durable Object) requests, counted in memory and added to
+ * today's counters in batches (every 20 requests, or after a minute), so counting costs about one write per 20.
+ * A batch is lost if Cloudflare stops this instance first, so the counts run slightly low. Never counts who asked.
+ */
+const usage = { worker: 0, bell: 0, since: Date.now() };
+export function resetUsageCounter() { usage.worker = 0; usage.bell = 0; usage.since = Date.now(); }
+function countUsage(env, defer, { worker = 0, bell = 0 }) {
+  usage.worker += worker;
+  usage.bell += bell;
+  if (!env.DB || (usage.worker + usage.bell < 20 && Date.now() - usage.since < 60000)) return;
+  const now = Date.now();
+  const write = D1Store(env.DB).addUsage(usageDay(now), usage.worker, usage.bell, now + 3 * 24 * 3600 * 1000);
+  resetUsageCounter();
+  if (defer) defer(write); else write.catch(() => {});
+}
 
 // Static pictures for Apple passes (logo, stamp grids), read from the site's own files, kept per instance.
 const assetCache = new Map();
@@ -176,6 +193,7 @@ export default {
       deps = makeDeps(env, overrides, url.origin, timer);
       // Bookkeeping that the reply does not need (the stored answer for retries) finishes after it is sent.
       if (ctx?.waitUntil && !deps.defer) deps.defer = (p) => ctx.waitUntil(Promise.resolve(p).catch((e) => console.error('deferred write failed', String(e?.message || e))));
+      countUsage(env, deps.defer, { worker: 1, bell: url.pathname === '/api/bell' ? 1 : 0 });
 
       // Café logos for Google Wallet and the pages. Versioned links, so they can be cached for long.
       const logo = url.pathname.match(/^\/logo\/([a-z0-9-]{2,40})\.png$/);
@@ -221,6 +239,7 @@ export default {
       deps.cookies = tapCookies(req);
       if (!deps.ring && env.TAP_BELL) {
         deps.ring = (cafeId) => {
+          countUsage(env, deps.defer, { bell: 1 });
           const ring = env.TAP_BELL.get(env.TAP_BELL.idFromName(cafeId)).fetch('https://bell/ring', { method: 'POST' });
           if (deps.defer) deps.defer(ring);
         };

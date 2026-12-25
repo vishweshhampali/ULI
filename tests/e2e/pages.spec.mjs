@@ -1040,6 +1040,18 @@ test.describe('plans and Premium (dashboard)', () => {
     expect(text).toContain('P2P2P2,"\'=HYPERLINK(""http://x"")"'); // never a formula in Excel
   });
 
+  test('admin page: Free plan use today, with a warning past 70%', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('comeagainAdminSession', 'SESSION'));
+    await mockApi(page, () => ({ ok: true, email: 'admin@example.com', alerts: [], premium: { optedIn: 0, offers: 0, visits30: 0, messagesSent30: 0 }, cafes: [],
+      usage: { day: '2026-12-26', worker: 72500, bell: 1200, limits: { worker: 100000, bell: 100000 }, warnAt: 0.7 } }));
+    await page.goto('/admin.html');
+    await expect(page.locator('#usageWorker')).toHaveText('Worker requests: 72,500 of 100,000 (73%)');
+    await expect(page.locator('#usageWorker')).toHaveClass(/warn/);
+    await expect(page.locator('#usageBell')).toHaveText('Tap doorbell (Durable Object) requests: 1,200 of 100,000 (1%)');
+    await expect(page.locator('#usageBell')).not.toHaveClass(/warn/);
+    await expect(page.locator('#usage')).toHaveClass(/alert/);
+  });
+
   test('the operator sees every business and records a payment (admin.html)', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('comeagainAdminSession', 'SESSION'));
     const requests = await mockApi(page, (b) => ({

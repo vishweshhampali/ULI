@@ -297,6 +297,19 @@ export function D1Store(db) {
     bump: async (key, expiresAt) => (await one(
       `INSERT INTO counters (key, n, expires_at) VALUES (?, 1, ?)
        ON CONFLICT(key) DO UPDATE SET n = n + 1 RETURNING n`, key, expiresAt)).n,
+    /** Free plan use: adds to today's counts of Worker requests and tap doorbell (Durable Object) requests. */
+    addUsage: (day, worker, bell, expiresAt) => db.batch([
+      db.prepare(`INSERT INTO counters (key, n, expires_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET n = n + excluded.n`)
+        .bind(`usage:worker:${day}`, worker, expiresAt),
+      db.prepare(`INSERT INTO counters (key, n, expires_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET n = n + excluded.n`)
+        .bind(`usage:bell:${day}`, bell, expiresAt),
+    ]),
+    /** Today's counts so far: {worker, bell}. */
+    usageOn: async (day) => {
+      const rows = await all('SELECT key, n FROM counters WHERE key IN (?, ?)', `usage:worker:${day}`, `usage:bell:${day}`);
+      const n = (k) => rows.find((r) => r.key === `usage:${k}:${day}`)?.n || 0;
+      return { worker: n('worker'), bell: n('bell') };
+    },
     /** Queues an alert unless one of the same kind was queued within `quietMs`. */
     addAlert: async (kind, subject, body, now, quietMs) => {
       const recent = await one('SELECT 1 AS x FROM alerts WHERE kind = ? AND created_at > ?', kind, now - quietMs);

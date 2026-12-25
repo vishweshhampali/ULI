@@ -355,3 +355,9 @@ Owner's decisions: off by default and switched on per business; Workers Free pla
   - a liability cap (fees paid in the last 12 months)
   - that the law of England and Wales applies
 - This is a careful self-check, not legal advice. A solicitor should still read the privacy page and terms before businesses are charged.
+
+## Free plan use warning (2026-12-26)
+- Cloudflare's Free plan allows 100,000 Worker requests and 100,000 Durable Object requests a day, reset at midnight UTC. Going over doesn't bill: requests fail until midnight, which would stop stamping and joining.
+- The Worker counts its own requests, and the tap doorbell's (each ring and each stamp-page connection), in memory. It adds them to today's counters every 20 requests or after a minute, which is about one database write per 20 requests. The batch write uses its own store, so it never shows up in the trip counts. Counts lost when Cloudflare stops an instance mean the figure runs slightly low. Nothing about who made a request is counted.
+- The admin page shows today's use against both limits, in red past 70%. The 10-minute cron sends a service alert once a day when either count passes 70%.
+- Not counted: requests that only serve a static page (free on Cloudflare), and the stamp page's keep-alive pings, which Cloudflare answers without waking the Durable Object.
